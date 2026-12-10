@@ -45,11 +45,62 @@ UI_THEME = gr.themes.Soft(
 )
 
 CUSTOM_CSS = """
+:root, :root.dark, :root .dark, body, grad-app {
+    --body-background-fill: #f4f5f7 !important;
+    --body-text-color: #18181b !important;
+    --body-text-color-subdued: #52525b !important;
+    --background-fill-primary: #ffffff !important;
+    --background-fill-secondary: #f8fafc !important;
+    --block-background-fill: #ffffff !important;
+    --block-border-color: #e4e4e7 !important;
+    --block-label-background-fill: #f4f4f5 !important;
+    --block-label-text-color: #3f3f46 !important;
+    --block-title-background-fill: transparent !important;
+    --block-title-text-color: #18181b !important;
+    --block-info-text-color: #52525b !important;
+    --panel-background-fill: #ffffff !important;
+    --panel-border-color: #e4e4e7 !important;
+    --input-background-fill: #ffffff !important;
+    --input-background-fill-hover: #ffffff !important;
+    --input-background-fill-focus: #ffffff !important;
+    --input-border-color: #d4d4d8 !important;
+    --border-color-primary: #e4e4e7 !important;
+    --border-color-accent: #93c5fd !important;
+    --checkbox-background-color: #ffffff !important;
+    --checkbox-label-background-fill: #ffffff !important;
+    --checkbox-label-background-fill-hover: #f4f4f5 !important;
+    --checkbox-label-text-color: #18181b !important;
+    --button-secondary-background-fill: #ffffff !important;
+    --button-secondary-background-fill-hover: #f4f4f5 !important;
+    --button-secondary-border-color: #d4d4d8 !important;
+    --button-secondary-text-color: #18181b !important;
+    --accordion-text-color: #18181b !important;
+    --table-text-color: #18181b !important;
+}
+body {
+    background: #f4f5f7 !important;
+    color: #18181b !important;
+}
 .gradio-container {
     background: #f4f5f7 !important;
     color: #18181b !important;
     max-width: 1280px !important;
     margin: 0 auto !important;
+}
+.gradio-container h1,
+.gradio-container h2,
+.gradio-container h3,
+.gradio-container h4,
+.gradio-container p,
+.gradio-container span,
+.gradio-container label {
+    color: inherit;
+}
+.gradio-container button[role="tab"] {
+    color: #52525b !important;
+}
+.gradio-container button[role="tab"][aria-selected="true"] {
+    color: #1d4ed8 !important;
 }
 .ll-header {
     padding: 8px 4px 12px 4px;
@@ -362,19 +413,45 @@ def _render_technical_details_md(overview: StartupOverview) -> str:
 def _render_model_note_html(profile: ModelProfile, overview: StartupOverview) -> str:
     cap = overview.capabilities[profile.id]
     rec = overview.startup.model_records.get(profile.id)
-    badge = _friendly_model_badge(
-        cap, bool(rec and rec.cached), bool(rec and rec.runtime_validated)
-    )
+    downloaded = bool(rec and rec.downloaded)
+    loadable = bool(rec and rec.loadable)
+    validated = bool(rec and rec.runtime_validated)
+
+    badge = _friendly_model_badge(cap, bool(rec and rec.cached), validated)
+    hw_label = {
+        "available": "compatible",
+        "available_with_restrictions": "compatible (restricted)",
+        "experimental": "compatible (experimental)",
+        "blocked": "blocked",
+    }.get(cap.status, cap.status)
+
+    if cap.is_blocked:
+        status_text = "Blocked"
+    elif validated:
+        status_text = "Ready"
+    elif loadable:
+        status_text = "Loadable (dry-run pending)"
+    elif downloaded:
+        status_text = "Cached (validation pending)"
+    else:
+        status_text = "Available after download"
+
     pill = _pill_class(cap.status)
     short_name = profile.label.replace(" encode-decode", "").replace(" Empty-Prompt", "")
     extra = ""
     if cap.restrictions:
-        extra = f"<div class='ll-muted'>Note: {html.escape('; '.join(cap.restrictions))}</div>"
+        extra = f"<div class='ll-muted'>Restrictions: {html.escape('; '.join(cap.restrictions))}</div>"
     return (
         "<div class='ll-card' style='padding:12px 14px;margin:6px 0;'>"
         f"<strong>{html.escape(short_name)}</strong> "
         f"<span class='ll-pill {pill}'>{html.escape(badge)}</span>"
-        f"<div class='ll-muted'>{html.escape(cap.reason)}</div>"
+        f"<div class='ll-muted' style='margin-top:6px;'>"
+        f"Hardware: <strong>{html.escape(hw_label)}</strong> · "
+        f"Downloaded: <strong>{'yes' if downloaded else 'no'}</strong> · "
+        f"Loadable: <strong>{'yes' if loadable else 'no'}</strong> · "
+        f"Runtime validated: <strong>{'yes' if validated else 'no'}</strong>"
+        "</div>"
+        f"<div class='ll-muted'>Status: <strong>{html.escape(status_text)}</strong> — {html.escape(cap.reason)}</div>"
         f"{extra}"
         "</div>"
     )
@@ -1132,53 +1209,128 @@ def build_app(
             mode: str,
             profile_id: str,
         ):
-            cur_settings = AppSettings.from_dict(cur_settings_dict)
-            logs: list[str] = []
-            try:
-                res = install_recommended_models(
-                    bundle_choice=bundle_choice,
-                    custom_profiles=custom_ids,
-                    accept_licenses=accepted,
-                    run_downloads=do_download,
-                    run_validation=do_download,
-                    data_root=cur_settings.data_root,
-                    model_cache_dir=cur_settings.model_cache_dir,
-                    registry=reg,
-                    progress_callback=lambda pid, msg: logs.append(f"[{pid}] {msg}"),
-                )
-                if res.errors:
-                    for err in res.errors:
-                        logs.append(f"{err['profile']}: {err['error']}")
-                elif bundle_choice == "skip":
-                    logs.append("Skipped model download. You can download models anytime under Settings.")
-                else:
-                    logs.append(
-                        f"Setup complete ({len(res.setup_state.validated_profiles)} model(s) validated)."
-                    )
-                updated_settings = load_app_settings().to_dict()
-            except LaunderLabError as exc:
-                logs = [exc.user_message]
-                updated_settings = cur_settings_dict
+            import time
 
-            refreshed = _refresh_overview_bundle(updated_settings, mode, profile_id)
-            return (
-                updated_settings,
-                *refreshed,
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            if do_download and bundle_choice == "custom" and not custom_ids:
+                yield (
+                    cur_settings_dict,
+                    *(gr.update(),) * len(_overview_outputs),
+                    gr.update(
+                        value="Select at least one model before starting the download.",
+                        visible=True,
+                    ),
+                )
+                return
+            if do_download and bundle_choice == "custom" and not accepted:
+                yield (
+                    cur_settings_dict,
+                    *(gr.update(),) * len(_overview_outputs),
+                    gr.update(
+                        value="Please check the upstream model licence acceptance box before downloading.",
+                        visible=True,
+                    ),
+                )
+                return
+
+            logs: list[str] = ["Checking your hardware and model cache..."]
+            yield (
+                cur_settings_dict,
+                *(gr.update(),) * len(_overview_outputs),
                 gr.update(value="\n".join(logs), visible=True),
             )
 
+            result_box: dict[str, Any] = {}
+
+            def _worker() -> None:
+                try:
+                    res = install_recommended_models(
+                        bundle_choice=bundle_choice,
+                        custom_profiles=custom_ids,
+                        accept_licenses=accepted,
+                        run_downloads=do_download,
+                        run_validation=do_download,
+                        data_root=cur_settings.data_root,
+                        model_cache_dir=cur_settings.model_cache_dir,
+                        registry=reg,
+                        progress_callback=lambda pid, msg: logs.append(f"[{pid}] {msg}"),
+                    )
+                    if res.errors:
+                        for err in res.errors:
+                            logs.append(f"{err['profile']}: {err['error']}")
+                    elif bundle_choice == "skip":
+                        logs.append("Skipped model download. You can download models anytime under Settings.")
+                    else:
+                        logs.append(
+                            f"Setup complete ({len(res.setup_state.validated_profiles)} model(s) validated)."
+                        )
+                    result_box["settings"] = load_app_settings().to_dict()
+                except LaunderLabError as exc:
+                    logs.append(exc.user_message)
+                    result_box["settings"] = cur_settings_dict
+                except Exception as exc:
+                    logs.append(f"Setup failed: {exc}")
+                    result_box["settings"] = cur_settings_dict
+
+            worker = threading.Thread(target=_worker, daemon=True)
+            worker.start()
+            last_len = len(logs)
+            while worker.is_alive():
+                time.sleep(0.25)
+                if len(logs) != last_len:
+                    last_len = len(logs)
+                    yield (
+                        cur_settings_dict,
+                        *(gr.update(),) * len(_overview_outputs),
+                        gr.update(value="\n".join(logs[-12:]), visible=True),
+                    )
+            worker.join()
+
+            updated_settings = result_box.get("settings", cur_settings_dict)
+            refreshed = _refresh_overview_bundle(updated_settings, mode, profile_id)
+            yield (
+                updated_settings,
+                *refreshed,
+                gr.update(value="\n".join(logs[-12:]), visible=True),
+            )
+
+        def _click_install_recommended(
+            cur_settings_dict: dict[str, Any], mode: str, profile_id: str
+        ):
+            yield from _home_setup_action(
+                "recommended", [], True, True, cur_settings_dict, mode, profile_id
+            )
+
+        def _click_skip_setup(
+            cur_settings_dict: dict[str, Any], mode: str, profile_id: str
+        ):
+            yield from _home_setup_action(
+                "skip", [], False, False, cur_settings_dict, mode, profile_id
+            )
+
+        def _click_install_custom(
+            custom_ids: list[str],
+            accepted: bool,
+            cur_settings_dict: dict[str, Any],
+            mode: str,
+            profile_id: str,
+        ):
+            yield from _home_setup_action(
+                "custom", custom_ids, accepted, True, cur_settings_dict, mode, profile_id
+            )
+
         home_install_btn.click(
-            fn=lambda s, m, p: _home_setup_action("recommended", [], True, True, s, m, p),
+            fn=_click_install_recommended,
             inputs=[settings_state, mode_radio, profile_dd],
             outputs=[settings_state, *_overview_outputs, home_setup_status_tb],
         )
         home_skip_btn.click(
-            fn=lambda s, m, p: _home_setup_action("skip", [], False, False, s, m, p),
+            fn=_click_skip_setup,
             inputs=[settings_state, mode_radio, profile_dd],
             outputs=[settings_state, *_overview_outputs, home_setup_status_tb],
         )
         home_install_custom_btn.click(
-            fn=lambda c, lic, s, m, p: _home_setup_action("custom", c, lic, True, s, m, p),
+            fn=_click_install_custom,
             inputs=[home_custom_cbg, home_license_cb, settings_state, mode_radio, profile_dd],
             outputs=[settings_state, *_overview_outputs, home_setup_status_tb],
         )
@@ -1975,6 +2127,11 @@ def build_app(
             cur_settings = AppSettings.from_dict(cur_settings_dict)
             if bundle_choice == "custom" and not custom_ids:
                 return "Select one or more models to download.", *_refresh_overview_bundle(cur_settings_dict, mode, profile_id)
+            if bundle_choice == "custom" and not accepted:
+                return (
+                    "Please check the upstream model licence acceptance box before downloading.",
+                    *_refresh_overview_bundle(cur_settings_dict, mode, profile_id),
+                )
             try:
                 res = install_recommended_models(
                     bundle_choice=bundle_choice,
@@ -2111,8 +2268,20 @@ def launch_app(
     server_name: str = "127.0.0.1",
     server_port: int = 7860,
     prevent_thread_lock: bool = False,
+    open_browser: bool = False,
 ) -> tuple[Any, str, str]:
     """Launch the local Gradio interface (127.0.0.1 by default, share=False)."""
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((server_name, server_port))
+        except OSError as exc:
+            raise LaunderLabError(
+                f"Port {server_port} on {server_name} is already in use. "
+                f"Try another port (e.g. ./start.sh --port {server_port + 1}) or close the existing LaunderLab window."
+            ) from exc
+
     settings = load_app_settings()
     paths = resolve_storage_paths(
         data_root=settings.data_root,
@@ -2125,6 +2294,7 @@ def launch_app(
         server_name=server_name,
         server_port=server_port,
         share=False,
+        inbrowser=open_browser,
         prevent_thread_lock=prevent_thread_lock,
         allowed_paths=[ws_path, str(paths.data_root), str(Path.cwd())],
         theme=UI_THEME,

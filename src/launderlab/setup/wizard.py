@@ -280,9 +280,16 @@ def validate_downloaded_profile(
         save_model_cache_state(records, state_path)
         return rec
 
+    # Refresh system cache entry so dry-run recognizes freshly downloaded weights.
+    refreshed_cache = dict(system.model_cache)
+    refreshed_cache[profile.id] = cache_entry
+    from dataclasses import replace
+
+    system_for_dry_run = replace(system, model_cache=refreshed_cache)
+
     dry_run = run_profile_dry_run(
         profile,
-        system,
+        system_for_dry_run,
         dtype=dtype,
         device=device,
         allow_download=False,

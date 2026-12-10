@@ -78,10 +78,12 @@ class ResourceLock:
         *,
         resource: str,
         owner: str = "launderlab",
+        recover_stale: bool = False,
     ) -> None:
         self.lock_path = lock_path
         self.resource = resource
         self.owner = owner
+        self.recover_stale = recover_stale
         self._acquired = False
 
     def acquire(self) -> None:
@@ -105,20 +107,29 @@ class ResourceLock:
         except FileExistsError as exc:
             existing = inspect_lock(self.lock_path)
             if existing is not None and not existing.is_pid_alive():
+                if self.recover_stale:
+                    self.lock_path.unlink(missing_ok=True)
+                    fd = os.open(
+                        str(self.lock_path),
+                        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                        0o644,
+                    )
+                else:
+                    raise ResourceLockedError(
+                        f"Resource '{self.resource}' has a stale lock from crashed PID {existing.pid} "
+                        f"(created {existing.created_at}, age {int(existing.age_seconds)}s) at {self.lock_path}. "
+                        "Use explicit lock recovery after verifying no other LaunderLab process is running."
+                    ) from exc
+            else:
+                holder = (
+                    f"PID {existing.pid} on {existing.hostname} since {existing.created_at}"
+                    if existing
+                    else "another process"
+                )
                 raise ResourceLockedError(
-                    f"Resource '{self.resource}' has a stale lock from crashed PID {existing.pid} "
-                    f"(created {existing.created_at}, age {int(existing.age_seconds)}s) at {self.lock_path}. "
-                    "Use explicit lock recovery after verifying no other LaunderLab process is running."
+                    f"Another LaunderLab process is currently using '{self.resource}' ({holder}). "
+                    f"Lock file: {self.lock_path}"
                 ) from exc
-            holder = (
-                f"PID {existing.pid} on {existing.hostname} since {existing.created_at}"
-                if existing
-                else "another process"
-            )
-            raise ResourceLockedError(
-                f"Another LaunderLab process is currently using '{self.resource}' ({holder}). "
-                f"Lock file: {self.lock_path}"
-            ) from exc
 
         try:
             os.write(fd, payload)

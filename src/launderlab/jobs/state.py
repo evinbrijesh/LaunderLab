@@ -24,7 +24,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     "created": {"validated", "failed", "cancelled"},
     "validated": {"waiting_for_confirmation", "running", "failed", "cancelled"},
     "waiting_for_confirmation": {"running", "failed", "cancelled"},
-    "running": {"paused", "completed", "completed_with_errors", "cancelled", "failed"},
+    "running": {"running", "paused", "completed", "completed_with_errors", "cancelled", "failed"},
     "paused": {"running", "cancelled", "failed", "completed", "completed_with_errors"},
     "completed": {"running"},
     "completed_with_errors": {"running", "completed", "cancelled"},

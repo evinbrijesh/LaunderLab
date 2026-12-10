@@ -170,7 +170,11 @@ def process_dataset_job(
     if runner_override is None and cap.is_blocked and not config.allow_risky_override:
         raise HardwareBlockedError(cap.reason)
 
-    with ResourceLock(job_dir / ".lock", resource=f"job:{progress.job_id}"):
+    with ResourceLock(
+        job_dir / ".lock",
+        resource=f"job:{progress.job_id}",
+        recover_stale=True,
+    ):
         return _process_dataset_locked(
             job_dir=job_dir,
             config=config,

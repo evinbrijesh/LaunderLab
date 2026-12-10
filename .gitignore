@@ -16,9 +16,13 @@ venv/
 htmlcov/
 .coverage
 
-# LaunderLab runtime workspaces and outputs
+# LaunderLab runtime workspaces, models, cache, and outputs
 runs/
 data/
+outputs/
+models/
+cache/
+logs/
 tmp/
 *.zip
 !tests/fixtures/*.zip

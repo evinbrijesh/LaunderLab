@@ -155,7 +155,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     # verify-zip
     vzip_p = subparsers.add_parser("verify-zip", help="Verify an exported laundered_dataset.zip checksums and manifest.")
-    vzip_p.add_argument("--zip", required=True, help="Path to laundered_dataset.zip.")
+    vzip_p.add_argument("zip_path", nargs="?", default=None, help="Path to laundered_dataset.zip.")
+    vzip_p.add_argument("--zip", dest="zip_flag", default=None, help="Path to laundered_dataset.zip.")
     _add_common_flags(vzip_p)
 
     # reset
@@ -168,6 +169,18 @@ def build_parser() -> argparse.ArgumentParser:
     ui_p = subparsers.add_parser("ui", help="Launch the local Gradio interface (127.0.0.1).")
     ui_p.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1).")
     ui_p.add_argument("--port", type=int, default=7860, help="Bind port (default 7860).")
+    ui_p.add_argument(
+        "--no-browser",
+        action="store_true",
+        default=False,
+        help="Do not open a browser tab automatically.",
+    )
+    ui_p.add_argument(
+        "--browser",
+        action="store_true",
+        default=False,
+        help="Open the local UI automatically in the default browser.",
+    )
 
     return parser
 
@@ -577,7 +590,10 @@ def _cmd_package(args: argparse.Namespace) -> int:
 
 
 def _cmd_verify_zip(args: argparse.Namespace) -> int:
-    res = verify_output_zip(Path(args.zip).expanduser().resolve())
+    target = args.zip_flag or args.zip_path
+    if not target:
+        raise LaunderLabError("verify-zip requires a ZIP path (e.g. launderlab verify-zip path/to/laundered_dataset.zip).")
+    res = verify_output_zip(Path(target).expanduser().resolve())
     payload = {
         "zip_path": str(res.zip_path),
         "image_count": res.image_count,
@@ -615,7 +631,8 @@ def _cmd_reset(args: argparse.Namespace) -> int:
 def _cmd_ui(args: argparse.Namespace) -> int:
     from launderlab.ui.gradio_app import launch_app
 
-    launch_app(server_name=args.host, server_port=args.port)
+    open_browser = bool(args.browser and not args.no_browser)
+    launch_app(server_name=args.host, server_port=args.port, open_browser=open_browser)
     return 0
 
 
