@@ -1,0 +1,24 @@
+input_zip: ./data/real_images.zip
+output_dir: ./runs/job_001
+profile: sd15_vae
+mode: vae_encode_decode
+strength: 0.0
+inference_steps: 20
+scheduler: null
+seed_policy: derived
+job_seed: 12345
+latent_mode: mean
+dtype: float16
+device: auto
+batch_size: 1
+image_policy: pad_to_multiple_of_8
+output_format: png
+jpeg_quality: null
+postprocess:
+  enabled: false
+  resize_scale: null
+  resize_interpolation: lanczos
+  jpeg_quality: null
+  blur_radius: null
+  output_format: null
+resume: true

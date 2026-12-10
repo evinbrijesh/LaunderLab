@@ -1,0 +1,210 @@
+# LaunderLab Model Profile Registry
+#
+# All model identifiers are explicit and logged in every job manifest.
+# LaunderLab never silently substitutes a different checkpoint.
+# Edit model_id / vae_id here if using an approved local cache mirror or custom variant.
+
+profiles:
+  sd15_vae:
+    label: "Stable Diffusion 1.5 VAE encode-decode"
+    mode: "vae_encode_decode"
+    model_id: "stabilityai/sd-vae-ft-mse"
+    vae_id: "stabilityai/sd-vae-ft-mse"
+    vae_subfolder: null
+    component: "vae"
+    min_vram_gb: 2.0
+    recommended_vram_gb: 4.0
+    approx_download_size_gb: 0.34
+    default_dtype: "float16"
+    cpu_supported: true
+    supports_strengths:
+      exact: [0.0]
+      min: 0.0
+      max: 0.0
+      presets: [0.0]
+    default_batch_size: 1
+    max_safe_batch_size: 4
+    experimental: false
+    requires_auth: false
+    requires_license_acceptance: false
+    license_note: "CreativeML Open RAIL-M (stabilityai/sd-vae-ft-mse)"
+    license_url: "https://huggingface.co/stabilityai/sd-vae-ft-mse"
+    size_multiple: 8
+    min_dimension: 64
+    max_dimension: 2048
+    recommended_max_dimension: 1024
+    default_scheduler: null
+    supports_cpu_offload: false
+    supports_vae_slicing: true
+    supports_attention_slicing: false
+    notes: "Pure VAE encode-decode laundering at s=0.00 using stabilityai/sd-vae-ft-mse."
+
+  sd21_vae:
+    label: "Stable Diffusion 2.1 VAE encode-decode"
+    mode: "vae_encode_decode"
+    model_id: "sd2-community/stable-diffusion-2-1-base"
+    vae_id: "sd2-community/stable-diffusion-2-1-base"
+    vae_subfolder: "vae"
+    component: "vae"
+    min_vram_gb: 2.5
+    recommended_vram_gb: 4.0
+    approx_download_size_gb: 0.34
+    default_dtype: "float16"
+    cpu_supported: true
+    supports_strengths:
+      exact: [0.0]
+      min: 0.0
+      max: 0.0
+      presets: [0.0]
+    default_batch_size: 1
+    max_safe_batch_size: 4
+    experimental: false
+    requires_auth: false
+    requires_license_acceptance: true
+    license_note: "CreativeML Open RAIL++-M (sd2-community/stable-diffusion-2-1-base; community mirror of deprecated stabilityai/stable-diffusion-2-1-base)"
+    license_url: "https://huggingface.co/sd2-community/stable-diffusion-2-1-base"
+    size_multiple: 8
+    min_dimension: 64
+    max_dimension: 2048
+    recommended_max_dimension: 1024
+    default_scheduler: null
+    supports_cpu_offload: false
+    supports_vae_slicing: true
+    supports_attention_slicing: false
+    notes: "Pure VAE encode-decode laundering at s=0.00 using SD 2.1 VAE."
+
+  sdxl_vae:
+    label: "Stable Diffusion XL VAE encode-decode"
+    mode: "vae_encode_decode"
+    model_id: "stabilityai/sdxl-vae"
+    vae_id: "stabilityai/sdxl-vae"
+    vae_subfolder: null
+    component: "vae"
+    min_vram_gb: 3.5
+    recommended_vram_gb: 6.0
+    approx_download_size_gb: 0.34
+    default_dtype: "float32"
+    cpu_supported: true
+    supports_strengths:
+      exact: [0.0]
+      min: 0.0
+      max: 0.0
+      presets: [0.0]
+    default_batch_size: 1
+    max_safe_batch_size: 2
+    experimental: false
+    requires_auth: false
+    requires_license_acceptance: true
+    license_note: "CreativeML Open RAIL++-M (stabilityai/sdxl-vae; float32 default avoids SDXL fp16 NaN overflow)"
+    license_url: "https://huggingface.co/stabilityai/sdxl-vae"
+    size_multiple: 8
+    min_dimension: 64
+    max_dimension: 2048
+    recommended_max_dimension: 1024
+    default_scheduler: null
+    supports_cpu_offload: false
+    supports_vae_slicing: true
+    supports_attention_slicing: false
+    notes: "Held-out SDXL pure VAE encode-decode. Configurable to madebyollin/sdxl-vae-fp16-fix if fp16 is desired."
+
+  sd15_img2img:
+    label: "Stable Diffusion 1.5 Empty-Prompt Img2Img"
+    mode: "img2img"
+    model_id: "stable-diffusion-v1-5/stable-diffusion-v1-5"
+    vae_id: "stable-diffusion-v1-5/stable-diffusion-v1-5"
+    vae_subfolder: "vae"
+    component: "img2img_pipeline"
+    min_vram_gb: 3.8
+    recommended_vram_gb: 6.0
+    approx_download_size_gb: 4.30
+    default_dtype: "float16"
+    cpu_supported: false
+    supports_strengths:
+      exact: null
+      min: 0.01
+      max: 1.0
+      presets: [0.05, 0.10, 0.20, 0.30, 0.50]
+    default_batch_size: 1
+    max_safe_batch_size: 2
+    experimental: false
+    requires_auth: false
+    requires_license_acceptance: true
+    license_note: "CreativeML Open RAIL-M (stable-diffusion-v1-5/stable-diffusion-v1-5)"
+    license_url: "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5"
+    size_multiple: 8
+    min_dimension: 64
+    max_dimension: 1536
+    recommended_max_dimension: 768
+    default_scheduler: "DDIMScheduler"
+    supports_cpu_offload: true
+    supports_vae_slicing: true
+    supports_attention_slicing: true
+    notes: "Empty-prompt image-to-image laundering for s > 0."
+
+  sd21_img2img:
+    label: "Stable Diffusion 2.1 Empty-Prompt Img2Img"
+    mode: "img2img"
+    model_id: "sd2-community/stable-diffusion-2-1-base"
+    vae_id: "sd2-community/stable-diffusion-2-1-base"
+    vae_subfolder: "vae"
+    component: "img2img_pipeline"
+    min_vram_gb: 4.5
+    recommended_vram_gb: 6.5
+    approx_download_size_gb: 5.20
+    default_dtype: "float16"
+    cpu_supported: false
+    supports_strengths:
+      exact: null
+      min: 0.01
+      max: 1.0
+      presets: [0.05, 0.10, 0.20, 0.30, 0.50]
+    default_batch_size: 1
+    max_safe_batch_size: 2
+    experimental: false
+    requires_auth: false
+    requires_license_acceptance: true
+    license_note: "CreativeML Open RAIL++-M (sd2-community/stable-diffusion-2-1-base; community mirror)"
+    license_url: "https://huggingface.co/sd2-community/stable-diffusion-2-1-base"
+    size_multiple: 8
+    min_dimension: 64
+    max_dimension: 1536
+    recommended_max_dimension: 768
+    default_scheduler: "DDIMScheduler"
+    supports_cpu_offload: true
+    supports_vae_slicing: true
+    supports_attention_slicing: true
+    notes: "Empty-prompt image-to-image laundering using SD 2.1 base."
+
+  sdxl_img2img:
+    label: "Stable Diffusion XL Empty-Prompt Img2Img"
+    mode: "img2img"
+    model_id: "stabilityai/stable-diffusion-xl-base-1.0"
+    vae_id: "stabilityai/stable-diffusion-xl-base-1.0"
+    vae_subfolder: "vae"
+    component: "img2img_pipeline"
+    min_vram_gb: 7.0
+    recommended_vram_gb: 12.0
+    approx_download_size_gb: 6.90
+    default_dtype: "float16"
+    cpu_supported: false
+    supports_strengths:
+      exact: null
+      min: 0.01
+      max: 1.0
+      presets: [0.05, 0.10, 0.20, 0.30, 0.50]
+    default_batch_size: 1
+    max_safe_batch_size: 1
+    experimental: true
+    requires_auth: false
+    requires_license_acceptance: true
+    license_note: "CreativeML Open RAIL++-M (stabilityai/stable-diffusion-xl-base-1.0)"
+    license_url: "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0"
+    size_multiple: 8
+    min_dimension: 128
+    max_dimension: 1536
+    recommended_max_dimension: 1024
+    default_scheduler: "EulerDiscreteScheduler"
+    supports_cpu_offload: true
+    supports_vae_slicing: true
+    supports_attention_slicing: true
+    notes: "High-VRAM SDXL empty-prompt img2img; requires CPU offload on 8 GB GPUs."
