@@ -1,0 +1,545 @@
+"""Integration tests covering VAE, img2img, ZIP datasets, failure isolation, cancel/resume, and packaging."""
+
+from __future__ import annotations
+
+import json
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+from PIL import Image, ImageDraw
+
+from launderlab.cli import main as cli_main
+from launderlab.config import AppSettings, JobConfig, PostprocessConfig
+from launderlab.dataset.manifest import load_manifest_jsonl
+from launderlab.errors import HardwareBlockedError
+from launderlab.hardware.capability import evaluate_profile_capability
+from launderlab.hardware.detector import SystemCapabilities
+from launderlab.jobs.manager import JobManager
+from launderlab.jobs.processor import JobControl
+from launderlab.metrics.difference import generate_difference_map
+from launderlab.models.img2img_runner import Img2ImgRunner
+from launderlab.models.registry import load_model_registry
+from launderlab.models.vae_runner import VaeRunner
+from launderlab.packaging.output_zip import verify_output_zip
+
+
+class FakeLatentDist:
+    def __init__(self, tensor: torch.Tensor) -> None:
+        self.mean = tensor
+
+    def sample(self, generator=None) -> torch.Tensor:
+        del generator
+        return self.mean + 0.01
+
+
+class FakeAutoencoderKL(torch.nn.Module):
+    """Tiny deterministic PyTorch module mimicking Diffusers AutoencoderKL interface."""
+
+    def __init__(self, scaling_factor: float = 0.18215) -> None:
+        super().__init__()
+        self.config = SimpleNamespace(
+            scaling_factor=scaling_factor,
+            shift_factor=0.0,
+            _commit_hash="fake-vae-rev",
+        )
+        self.slicing_enabled = False
+
+    def enable_slicing(self) -> None:
+        self.slicing_enabled = True
+
+    def encode(self, x: torch.Tensor):
+        # Downsample 8x like SD VAE latent space
+        lat = x[:, :, ::8, ::8]
+        return SimpleNamespace(latent_dist=FakeLatentDist(lat))
+
+    def decode(self, z: torch.Tensor):
+        # Upsample 8x and add subtle reconstruction trace
+        out = z.repeat_interleave(8, dim=2).repeat_interleave(8, dim=3)
+        out = (out * 0.96).clamp(-1.0, 1.0)
+        return SimpleNamespace(sample=out)
+
+
+class FakeImg2ImgPipeline:
+    """Tiny deterministic fake Diffusers img2img pipeline recording call arguments."""
+
+    class DDIMScheduler:
+        def __init__(self) -> None:
+            self.config = {"beta_start": 0.00085}
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+        self.scheduler = self.DDIMScheduler()
+
+    def __call__(
+        self,
+        *,
+        prompt: str,
+        negative_prompt: str,
+        image: Image.Image,
+        strength: float,
+        num_inference_steps: int,
+        generator: torch.Generator,
+        output_type: str,
+    ):
+        self.calls.append(
+            {
+                "prompt": prompt,
+                "negative_prompt": negative_prompt,
+                "size": image.size,
+                "strength": strength,
+                "steps": num_inference_steps,
+                "seed": generator.initial_seed(),
+                "output_type": output_type,
+            }
+        )
+        arr = np.asarray(image, dtype=np.int16)
+        shifted = np.clip(arr - int(round(strength * 20)), 0, 255).astype(np.uint8)
+        return SimpleNamespace(images=[Image.fromarray(shifted, mode="RGB")])
+
+
+def _make_sample_image(w: int, h: int, color: tuple[int, int, int]) -> Image.Image:
+    img = Image.new("RGB", (w, h), color)
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([4, 4, w - 5, h - 5], outline=(255 - color[0], 40, 200), width=2)
+    return img
+
+
+def _make_cpu_system(tmp_path: Path) -> SystemCapabilities:
+    pkgs = {
+        m: {"installed": True, "version": "1.0"}
+        for m in ("torch", "diffusers", "transformers", "accelerate", "PIL", "numpy", "yaml")
+    }
+    return SystemCapabilities(
+        os_name="Linux",
+        os_release="6.x",
+        platform_str="Linux-x86_64",
+        python_version="3.12.14",
+        pytorch_version=torch.__version__,
+        cuda_available=False,
+        cuda_version=None,
+        gpu_count=0,
+        gpu_name=None,
+        gpu_compute_capability=None,
+        gpu_arch_list=[],
+        cuda_kernel_compatible=False,
+        vram_total_gb=None,
+        vram_free_gb=None,
+        vram_source=None,
+        ram_total_gb=16.0,
+        ram_available_gb=12.0,
+        cpu_count=4,
+        workspace_path=str(tmp_path),
+        workspace_writable=True,
+        disk_total_gb=100.0,
+        disk_free_gb=50.0,
+        packages=pkgs,
+        image_library_support={"PNG": True},
+        model_cache={},
+    )
+
+
+def _make_gpu_system(tmp_path: Path) -> SystemCapabilities:
+    sys_info = _make_cpu_system(tmp_path)
+    sys_info.cuda_available = True
+    sys_info.cuda_version = "12.8"
+    sys_info.gpu_count = 1
+    sys_info.gpu_name = "Mock RTX 5050"
+    sys_info.gpu_compute_capability = "sm_120"
+    sys_info.cuda_kernel_compatible = True
+    sys_info.vram_total_gb = 8.0
+    sys_info.vram_free_gb = 7.6
+    sys_info.vram_source = "mock"
+    return sys_info
+
+
+def _build_test_zip(tmp_path: Path, *, include_bad: bool = False) -> Path:
+    src_dir = tmp_path / "raw_src"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    files = [
+        ("a/img1.png", (131, 123), (80, 140, 200)),
+        ("a/nested/img2.jpg", (128, 128), (200, 90, 70)),
+        ("b/img3.webp", (140, 120), (50, 190, 110)),
+        ("b/sub/img4.bmp", (128, 136), (170, 170, 60)),
+        ("c/img5.png", (135, 129), (120, 60, 210)),
+    ]
+    zpath = tmp_path / "dataset.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        for rel, (w, h), color in files:
+            p = src_dir / Path(rel).name
+            _make_sample_image(w, h, color).save(p)
+            zf.write(p, arcname=rel)
+        if include_bad:
+            zf.writestr("docs/notes.txt", b"not an image")
+            zf.writestr("bad/corrupt.png", b"\x89PNG\r\n\x1a\nbadbytes")
+    return zpath
+
+
+def test_one_image_vae_and_img2img_share_parent_lineage(tmp_path: Path) -> None:
+    reg = load_model_registry()
+    gpu_sys = _make_gpu_system(tmp_path)
+
+    zpath = tmp_path / "one.zip"
+    img_path = tmp_path / "photo.png"
+    _make_sample_image(131, 123, (100, 150, 200)).save(img_path)
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.write(img_path, arcname="orig/photo.png")
+
+    settings = AppSettings(workspace_dir=str(tmp_path / "ws"))
+    mgr = JobManager(settings=settings, registry=reg)
+
+    # 1) Run s = 0 VAE job
+    vae_job = tmp_path / "ws" / "job_vae"
+    vae_cfg = JobConfig(
+        input_zip=str(zpath),
+        output_dir=str(vae_job),
+        profile="sd15_vae",
+        mode="vae_encode_decode",
+        strength=0.0,
+        dtype="float32",
+        device="cpu",
+    )
+    mgr.create_job(vae_cfg, job_dir=vae_job)
+    mgr.validate_job(vae_job, system=gpu_sys)
+    vae_runner = VaeRunner(
+        reg.get("sd15_vae"), device="cpu", dtype="float32", vae=FakeAutoencoderKL()
+    )
+    prog_vae, pkg_vae = mgr.run_job(vae_job, system=gpu_sys, runner_override=vae_runner)
+    assert prog_vae.state == "completed"
+    assert pkg_vae is not None and verify_output_zip(pkg_vae.zip_path).verified
+
+    vae_manifest = load_manifest_jsonl(vae_job / "manifest.jsonl")
+    assert len(vae_manifest) == 1
+    r_vae = vae_manifest[0]
+    assert r_vae.class_label == "laundered_s0"
+    assert r_vae.mode == "vae_encode_decode"
+    assert r_vae.strength == 0.0
+    assert r_vae.num_inference_steps is None
+    assert r_vae.scheduler is None
+    assert r_vae.prompt is None
+    assert r_vae.input_width == 131 and r_vae.input_height == 123
+    assert r_vae.processed_width == 136 and r_vae.processed_height == 128
+
+    # Check difference map generation
+    orig_img = Image.open(img_path)
+    laun_img = Image.open(vae_job / "outputs" / "images" / r_vae.output_filename)
+    assert laun_img.size == (131, 123)
+    diff_img, stats = generate_difference_map(orig_img, laun_img)
+    assert diff_img.size == (131, 123)
+    assert stats["mae"] > 0
+
+    # 2) Run s = 0.10 img2img job on same source image
+    i2i_job = tmp_path / "ws" / "job_i2i"
+    i2i_cfg = JobConfig(
+        input_zip=str(zpath),
+        output_dir=str(i2i_job),
+        profile="sd15_img2img",
+        mode="img2img",
+        strength=0.10,
+        inference_steps=20,
+        dtype="float32",
+        device="cpu",
+    )
+    mgr.create_job(i2i_cfg, job_dir=i2i_job)
+    mgr.validate_job(i2i_job, system=gpu_sys)
+    fake_pipe = FakeImg2ImgPipeline()
+    i2i_runner = Img2ImgRunner(
+        reg.get("sd15_img2img"), device="cpu", dtype="float32", pipeline=fake_pipe
+    )
+    prog_i2i, pkg_i2i = mgr.run_job(i2i_job, system=gpu_sys, runner_override=i2i_runner)
+    assert prog_i2i.state == "completed"
+    assert pkg_i2i is not None and verify_output_zip(pkg_i2i.zip_path).verified
+    assert len(fake_pipe.calls) == 1
+    assert fake_pipe.calls[0]["prompt"] == ""
+    assert fake_pipe.calls[0]["negative_prompt"] == ""
+
+    i2i_manifest = load_manifest_jsonl(i2i_job / "manifest.jsonl")
+    r_i2i = i2i_manifest[0]
+    assert r_i2i.class_label == "laundered_low"
+    assert r_i2i.parent_id == r_vae.parent_id  # Family lineage preserved across variants!
+
+
+def test_five_image_nested_zip_with_bad_files_and_runtime_failure_isolation(tmp_path: Path) -> None:
+    reg = load_model_registry()
+    cpu_sys = _make_cpu_system(tmp_path)
+    zpath = _build_test_zip(tmp_path, include_bad=True)
+
+    settings = AppSettings(workspace_dir=str(tmp_path / "ws"))
+    mgr = JobManager(settings=settings, registry=reg)
+    job_dir = tmp_path / "ws" / "job_five"
+    cfg = JobConfig(
+        input_zip=str(zpath),
+        output_dir=str(job_dir),
+        profile="sd15_vae",
+        mode="vae_encode_decode",
+        strength=0.0,
+        dtype="float32",
+        device="cpu",
+    )
+    mgr.create_job(cfg, job_dir=job_dir)
+    report, _ = mgr.validate_job(job_dir, system=cpu_sys)
+    assert report.supported_count == 5
+    assert report.skipped_count == 1
+    assert report.corrupted_count == 1
+
+    # Simulate runtime failure on the 2nd image only; other 4 must succeed!
+    base_runner = VaeRunner(
+        reg.get("sd15_vae"), device="cpu", dtype="float32", vae=FakeAutoencoderKL()
+    )
+
+    class FlakySecondRunner:
+        def __init__(self) -> None:
+            self.count = 0
+
+        def load(self) -> None:
+            base_runner.load()
+
+        def unload(self) -> None:
+            base_runner.unload()
+
+        def run_image(self, image, **kwargs):
+            self.count += 1
+            if self.count == 2:
+                raise RuntimeError("Simulated per-image failure on sample 2")
+            return base_runner.run_image(image, **kwargs)
+
+    progress, pkg = mgr.run_job(job_dir, system=cpu_sys, runner_override=FlakySecondRunner())
+    assert progress.state == "completed_with_errors"
+    assert progress.completed_count == 4
+    assert progress.failed_count == 1
+    assert pkg is not None
+    v_res = verify_output_zip(pkg.zip_path)
+    assert v_res.verified is True
+    assert v_res.image_count == 4
+
+
+def test_cancel_and_resume_skips_verified_outputs(tmp_path: Path) -> None:
+    reg = load_model_registry()
+    cpu_sys = _make_cpu_system(tmp_path)
+    zpath = _build_test_zip(tmp_path, include_bad=False)
+
+    settings = AppSettings(workspace_dir=str(tmp_path / "ws"))
+    mgr = JobManager(settings=settings, registry=reg)
+    job_dir = tmp_path / "ws" / "job_cancel_resume"
+    cfg = JobConfig(
+        input_zip=str(zpath),
+        output_dir=str(job_dir),
+        profile="sd15_vae",
+        mode="vae_encode_decode",
+        strength=0.0,
+        dtype="float32",
+        device="cpu",
+    )
+    mgr.create_job(cfg, job_dir=job_dir)
+    mgr.validate_job(job_dir, system=cpu_sys)
+
+    ctrl = JobControl()
+    seen_calls: list[str] = []
+    base_runner = VaeRunner(
+        reg.get("sd15_vae"), device="cpu", dtype="float32", vae=FakeAutoencoderKL()
+    )
+
+    class CancellingRunner:
+        def load(self) -> None:
+            base_runner.load()
+
+        def unload(self) -> None:
+            base_runner.unload()
+
+        def run_image(self, image, **kwargs):
+            seen_calls.append("run")
+            res = base_runner.run_image(image, **kwargs)
+            if len(seen_calls) >= 2:
+                ctrl.request_cancel()
+            return res
+
+    prog_cancelled, pkg_none = mgr.run_job(
+        job_dir, system=cpu_sys, control=ctrl, runner_override=CancellingRunner()
+    )
+    assert prog_cancelled.state == "cancelled"
+    assert prog_cancelled.completed_count == 2
+    assert pkg_none is None
+
+    # Resume with fresh runner — must skip the 2 valid outputs and process only remaining 3!
+    resume_calls: list[str] = []
+    resume_base = VaeRunner(
+        reg.get("sd15_vae"), device="cpu", dtype="float32", vae=FakeAutoencoderKL()
+    )
+
+    class ResumeRunner:
+        def load(self) -> None:
+            resume_base.load()
+
+        def unload(self) -> None:
+            resume_base.unload()
+
+        def run_image(self, image, **kwargs):
+            resume_calls.append("run")
+            return resume_base.run_image(image, **kwargs)
+
+    prog_resumed, pkg_done = mgr.run_job(
+        job_dir, system=cpu_sys, runner_override=ResumeRunner()
+    )
+    assert prog_resumed.state == "completed"
+    assert prog_resumed.completed_count == 5
+    assert prog_resumed.resumed_skipped_count == 2
+    assert len(resume_calls) == 3
+    assert pkg_done is not None and verify_output_zip(pkg_done.zip_path).verified
+
+
+def test_blocked_profile_cannot_be_started_and_postprocess_preserves_raw(tmp_path: Path) -> None:
+    reg = load_model_registry()
+    cpu_sys = _make_cpu_system(tmp_path)
+    zpath = _build_test_zip(tmp_path, include_bad=False)
+    settings = AppSettings(workspace_dir=str(tmp_path / "ws"))
+    mgr = JobManager(settings=settings, registry=reg)
+
+    # Blocked img2img on CPU-only host
+    blocked_dir = tmp_path / "ws" / "job_blocked"
+    blocked_cfg = JobConfig(
+        input_zip=str(zpath),
+        output_dir=str(blocked_dir),
+        profile="sd15_img2img",
+        mode="img2img",
+        strength=0.10,
+    )
+    mgr.create_job(blocked_cfg, job_dir=blocked_dir)
+    mgr.validate_job(blocked_dir, system=cpu_sys)
+    cap_blocked = evaluate_profile_capability(reg.get("sd15_img2img"), cpu_sys)
+    assert cap_blocked.is_blocked
+    with pytest.raises(HardwareBlockedError, match="CUDA is unavailable"):
+        mgr.run_job(blocked_dir, system=cpu_sys, capability=cap_blocked)
+
+    # Post-processing preserves raw output in outputs/raw_images/
+    pp_dir = tmp_path / "ws" / "job_pp"
+    pp_cfg = JobConfig(
+        input_zip=str(zpath),
+        output_dir=str(pp_dir),
+        profile="sd15_vae",
+        mode="vae_encode_decode",
+        strength=0.0,
+        dtype="float32",
+        device="cpu",
+        postprocess=PostprocessConfig(enabled=True, resize_scale=0.5, jpeg_quality=80),
+    )
+    mgr.create_job(pp_cfg, job_dir=pp_dir)
+    mgr.validate_job(pp_dir, system=cpu_sys)
+    vae_runner = VaeRunner(
+        reg.get("sd15_vae"), device="cpu", dtype="float32", vae=FakeAutoencoderKL()
+    )
+    prog_pp, pkg_pp = mgr.run_job(pp_dir, system=cpu_sys, runner_override=vae_runner)
+    assert prog_pp.state == "completed"
+    assert len(list((pp_dir / "outputs" / "raw_images").glob("*.png"))) == 5
+    pp_records = load_manifest_jsonl(pp_dir / "manifest.jsonl")
+    assert len(pp_records) == 5
+    assert pp_records[0].postprocess_operations[0]["type"] == "resize"
+    assert pp_records[0].postprocess_operations[1] == {"type": "jpeg", "quality": 80}
+    assert pkg_pp is not None and verify_output_zip(pkg_pp.zip_path).verified
+
+
+def test_cli_json_commands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("LAUNDERLAB_DATA_ROOT", str(tmp_path / "data_root"))
+    monkeypatch.setenv("LAUNDERLAB_CONFIG_DIR", str(tmp_path / "cfg_dir"))
+    zpath = _build_test_zip(tmp_path, include_bad=True)
+
+    assert cli_main(["doctor", "--workspace", str(tmp_path), "--json"]) == 0
+    doc_out = json.loads(capsys.readouterr().out)
+    assert "system" in doc_out and "capabilities" in doc_out
+
+    assert cli_main(["list-models", "--workspace", str(tmp_path), "--json"]) == 0
+    models_out = json.loads(capsys.readouterr().out)
+    assert len(models_out) >= 6
+
+    assert cli_main(["validate", "--input", str(zpath), "--json"]) == 0
+    val_out = json.loads(capsys.readouterr().out)
+    assert val_out["supported_count"] == 5
+    assert val_out["skipped_count"] == 1
+    assert val_out["corrupted_count"] == 1
+
+    assert (
+        cli_main(
+            [
+                "estimate",
+                "--input",
+                str(zpath),
+                "--profile",
+                "sd15_vae",
+                "--strength",
+                "0",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    est_out = json.loads(capsys.readouterr().out)
+    assert est_out["profile"] == "sd15_vae"
+    assert est_out["estimated_duration_seconds"] >= 0
+
+
+def test_cli_process_resume_package_and_gradio_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from launderlab.jobs import processor
+    from launderlab.ui.gradio_app import build_app
+
+    monkeypatch.setenv("LAUNDERLAB_DATA_ROOT", str(tmp_path / "data_root"))
+    monkeypatch.setenv("LAUNDERLAB_CONFIG_DIR", str(tmp_path / "cfg_dir"))
+    zpath = _build_test_zip(tmp_path, include_bad=False)
+    job_dir = tmp_path / "cli_job"
+
+    # Patch runner builder to avoid network weight downloads during unit/CI CLI test
+    monkeypatch.setattr(
+        processor,
+        "_build_runner",
+        lambda cfg, prof, cap, cache_dir=None: VaeRunner(
+            prof, device="cpu", dtype="float32", vae=FakeAutoencoderKL()
+        ),
+    )
+
+    rc = cli_main(
+        [
+            "process",
+            "--input",
+            str(zpath),
+            "--profile",
+            "sd15_vae",
+            "--strength",
+            "0",
+            "--device",
+            "cpu",
+            "--dtype",
+            "float32",
+            "--output",
+            str(job_dir),
+            "--json",
+        ]
+    )
+    assert rc == 0
+    proc_out = json.loads(capsys.readouterr().out)
+    assert proc_out["progress"]["state"] == "completed"
+    assert proc_out["package"]["verified"] is True
+
+    # Resume CLI (all 5 valid outputs should be skipped)
+    rc_res = cli_main(["resume", "--job", str(job_dir), "--json"])
+    assert rc_res == 0
+    res_out = json.loads(capsys.readouterr().out)
+    assert res_out["progress"]["resumed_skipped_count"] == 5
+
+    # Package & verify-zip CLI
+    custom_zip = tmp_path / "exported.zip"
+    assert cli_main(["package", "--job", str(job_dir), "--output-zip", str(custom_zip), "--json"]) == 0
+    pkg_out = json.loads(capsys.readouterr().out)
+    assert pkg_out["verified"] is True
+
+    assert cli_main(["verify-zip", "--zip", str(custom_zip), "--json"]) == 0
+    v_out = json.loads(capsys.readouterr().out)
+    assert v_out["image_count"] == 5
+
+    # Verify Gradio UI builds cleanly with all 5 tabs
+    demo = build_app()
+    assert demo is not None
