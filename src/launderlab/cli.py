@@ -22,10 +22,9 @@ from launderlab.logging_config import configure_root_logging
 from launderlab.models.registry import load_model_registry
 from launderlab.packaging.output_zip import verify_output_zip
 from launderlab.setup.first_run import execute_setup_wizard
-from launderlab.setup.wizard import recommend_model_bundle, run_cuda_smoke_check
+from launderlab.startup_service import run_startup_checks
 from launderlab.storage.cleanup import reset_application_data
 from launderlab.storage.paths import resolve_storage_paths
-from launderlab.storage.persistent_state import scan_startup_state
 
 
 def _emit_json(payload: Any) -> None:
@@ -220,13 +219,15 @@ def _cmd_setup(args: argparse.Namespace) -> int:
 def _cmd_doctor(args: argparse.Namespace) -> int:
     registry = load_model_registry()
     ws = Path(args.workspace).expanduser().resolve() if args.workspace else None
-    paths = resolve_storage_paths(data_root=ws) if ws is not None else resolve_storage_paths()
-    ws_dir = ws if ws is not None else paths.jobs_dir
-    system = detect_system_capabilities(
-        workspace_dir=ws_dir, registry=registry, hub_cache_dir=paths.model_cache_dir
+    overview = run_startup_checks(
+        registry=registry,
+        data_root=ws,
+        workspace_override=ws,
     )
-    startup = scan_startup_state(paths, registry=registry, system=system)
-    cuda_check = run_cuda_smoke_check(system)
+    paths = overview.paths
+    system = overview.system
+    startup = overview.startup
+    cuda_check = overview.cuda_check
 
     dry_runs = {}
     if args.dry_run:
@@ -239,7 +240,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
                 cache_dir=paths.model_cache_dir,
             )
     caps = evaluate_all_profiles(system, registry=registry, dry_runs=dry_runs)
-    bundle = recommend_model_bundle(system, caps, startup.model_records, registry=registry)
+    bundle = overview.bundle
 
     if args.json:
         _emit_json(
@@ -300,16 +301,15 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
 def _cmd_list_models(args: argparse.Namespace) -> int:
     registry = load_model_registry()
-    paths = resolve_storage_paths()
-    ws = Path(args.workspace).expanduser().resolve() if args.workspace else paths.jobs_dir
-    startup = scan_startup_state(paths, registry=registry)
-    system = startup.system
-    if str(ws) != system.workspace_path:
-        system = detect_system_capabilities(
-            workspace_dir=ws, registry=registry, hub_cache_dir=paths.model_cache_dir
-        )
-    caps = evaluate_all_profiles(system, registry=registry)
-    bundle = recommend_model_bundle(system, caps, startup.model_records, registry=registry)
+    ws = Path(args.workspace).expanduser().resolve() if args.workspace else None
+    overview = run_startup_checks(
+        registry=registry,
+        data_root=ws,
+        workspace_override=ws,
+    )
+    startup = overview.startup
+    caps = overview.capabilities
+    bundle = overview.bundle
     profiles = registry.list_profiles(mode=args.mode)
 
     if args.json:
