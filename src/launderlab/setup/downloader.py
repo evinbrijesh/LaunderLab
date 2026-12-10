@@ -1,0 +1,177 @@
+"""Resumable, lock-protected Hugging Face model downloader and file verifier."""
+
+from __future__ import annotations
+
+import shutil
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from launderlab.errors import InsufficientDiskSpaceError, SetupError
+from launderlab.hardware.detector import inspect_model_cache_for_profile
+from launderlab.models.registry import ModelProfile
+from launderlab.storage.locks import ResourceLock
+from launderlab.storage.model_cache import compute_directory_size_bytes
+
+
+@dataclass(frozen=True)
+class DownloadResult:
+    """Result of downloading and verifying one profile's model weights."""
+
+    profile_id: str
+    model_id: str
+    repo_id: str
+    snapshot_path: str
+    revision: str | None
+    already_cached: bool
+    bytes_on_disk: int
+    verified: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def verify_required_model_files(profile: ModelProfile, snapshot_dir: Path) -> tuple[bool, list[str]]:
+    """Verify that all required configuration and weight files exist in a snapshot."""
+    missing: list[str] = []
+    if profile.mode == "vae_encode_decode":
+        target = snapshot_dir / profile.vae_subfolder if profile.vae_subfolder else snapshot_dir
+        if not (target / "config.json").is_file():
+            missing.append(f"{target}/config.json")
+        weight_candidates = (
+            "diffusion_pytorch_model.safetensors",
+            "diffusion_pytorch_model.bin",
+            "diffusion_pytorch_model.fp16.safetensors",
+        )
+        if not any((target / name).exists() for name in weight_candidates):
+            missing.append(f"{target}/diffusion_pytorch_model.safetensors")
+    else:
+        if not (snapshot_dir / "model_index.json").is_file():
+            missing.append("model_index.json")
+        for sub in ("vae", "unet", "scheduler", "text_encoder", "tokenizer"):
+            sub_dir = snapshot_dir / sub
+            if not sub_dir.is_dir():
+                missing.append(f"{sub}/")
+                continue
+            if sub in {"vae", "unet"}:
+                if not (sub_dir / "config.json").is_file():
+                    missing.append(f"{sub}/config.json")
+                if not any(
+                    (sub_dir / w).exists()
+                    for w in ("diffusion_pytorch_model.safetensors", "diffusion_pytorch_model.bin")
+                ):
+                    missing.append(f"{sub}/diffusion_pytorch_model.safetensors")
+            elif sub == "scheduler" and not (sub_dir / "scheduler_config.json").is_file():
+                missing.append("scheduler/scheduler_config.json")
+            elif sub == "text_encoder" and not (sub_dir / "config.json").is_file():
+                missing.append("text_encoder/config.json")
+
+    return len(missing) == 0, missing
+
+
+def _allow_patterns_for_profile(profile: ModelProfile) -> list[str] | None:
+    if profile.mode == "vae_encode_decode":
+        if profile.vae_subfolder:
+            sub = profile.vae_subfolder.strip("/")
+            return [f"{sub}/config.json", f"{sub}/diffusion_pytorch_model*.safetensors", f"{sub}/diffusion_pytorch_model*.bin"]
+        return ["config.json", "diffusion_pytorch_model*.safetensors", "diffusion_pytorch_model*.bin"]
+
+    # Skip legacy safety_checker & non-PyTorch weights for img2img pipelines.
+    return [
+        "model_index.json",
+        "vae/*",
+        "unet/*",
+        "scheduler/*",
+        "text_encoder/*",
+        "text_encoder_2/*",
+        "tokenizer/*",
+        "tokenizer_2/*",
+    ]
+
+
+def download_profile_weights(
+    profile: ModelProfile,
+    *,
+    model_cache_dir: Path,
+    models_dir: Path,
+    progress_callback: Callable[[str, str], None] | None = None,
+    snapshot_download_fn: Callable[..., str] | None = None,
+) -> DownloadResult:
+    """Download (or resume) model files into persistent cache under lock protection."""
+    model_cache_dir.mkdir(parents=True, exist_ok=True)
+    models_dir.mkdir(parents=True, exist_ok=True)
+
+    existing = inspect_model_cache_for_profile(profile, hub_cache_dir=model_cache_dir)
+    if existing.cached and existing.snapshot_path:
+        snap = Path(existing.snapshot_path)
+        ok, _ = verify_required_model_files(profile, snap)
+        if ok:
+            if progress_callback:
+                progress_callback(profile.id, f"Already cached at {snap}")
+            return DownloadResult(
+                profile_id=profile.id,
+                model_id=profile.model_id,
+                repo_id=profile.vae_id if profile.mode == "vae_encode_decode" else profile.model_id,
+                snapshot_path=str(snap),
+                revision=snap.name,
+                already_cached=True,
+                bytes_on_disk=compute_directory_size_bytes(snap),
+                verified=True,
+            )
+
+    required_bytes = int(profile.approx_download_size_gb * (1024**3) * 1.2)
+    free_bytes = shutil.disk_usage(model_cache_dir).free
+    if free_bytes < required_bytes:
+        raise InsufficientDiskSpaceError(
+            f"Downloading '{profile.id}' needs approximately {required_bytes / (1024**3):.1f} GB "
+            f"of free disk space in {model_cache_dir}, but only {free_bytes / (1024**3):.1f} GB is available."
+        )
+
+    repo_id = profile.vae_id if profile.mode == "vae_encode_decode" else profile.model_id
+    lock_path = models_dir / ".download.lock"
+
+    with ResourceLock(lock_path, resource=f"model_download:{profile.id}"):
+        if progress_callback:
+            progress_callback(profile.id, f"Downloading {repo_id} into {model_cache_dir}...")
+
+        if snapshot_download_fn is None:
+            from huggingface_hub import snapshot_download
+
+            dl_fn: Callable[..., str] = snapshot_download
+        else:
+            dl_fn = snapshot_download_fn
+
+        try:
+            snap_dir_str = dl_fn(
+                repo_id=repo_id,
+                cache_dir=str(model_cache_dir),
+                allow_patterns=_allow_patterns_for_profile(profile),
+                ignore_patterns=["*.ckpt", "*.onnx*", "*.msgpack", "*.h5", "*.ot", "flax*"],
+            )
+        except Exception as exc:
+            raise SetupError(
+                f"Failed downloading '{profile.id}' ({repo_id}): {exc}. "
+                "Partial files are kept in cache so you can re-run setup to resume."
+            ) from exc
+
+        snap_dir = Path(snap_dir_str)
+        ok, missing = verify_required_model_files(profile, snap_dir)
+        if not ok:
+            raise SetupError(
+                f"Download for '{profile.id}' finished, but required files are missing: {missing}"
+            )
+
+        if progress_callback:
+            progress_callback(profile.id, f"Downloaded and verified files for {profile.id}.")
+
+        return DownloadResult(
+            profile_id=profile.id,
+            model_id=profile.model_id,
+            repo_id=repo_id,
+            snapshot_path=str(snap_dir),
+            revision=snap_dir.name,
+            already_cached=False,
+            bytes_on_disk=compute_directory_size_bytes(snap_dir),
+            verified=True,
+        )
