@@ -1,4 +1,4 @@
-"""Local-only Gradio web interface backed by LaunderLab core and persistent storage services."""
+"""Streamlined local-only Gradio interface backed by LaunderLab core services."""
 
 from __future__ import annotations
 
@@ -19,47 +19,133 @@ from launderlab.config import (
     save_app_settings,
 )
 from launderlab.errors import LaunderLabError
-from launderlab.hardware.capability import (
-    CapabilityResult,
-    evaluate_all_profiles,
-    evaluate_profile_capability,
-)
-from launderlab.hardware.detector import SystemCapabilities, detect_system_capabilities
-from launderlab.hardware.dry_run import run_profile_dry_run
+from launderlab.hardware.capability import CapabilityResult
+from launderlab.hardware.detector import SystemCapabilities
 from launderlab.jobs.checkpoint import load_progress
 from launderlab.jobs.manager import JobManager
 from launderlab.jobs.processor import JobControl
 from launderlab.models.registry import ModelProfile, ModelRegistry, load_model_registry
-from launderlab.setup.first_run import execute_setup_wizard
-from launderlab.setup.wizard import (
-    BundleRecommendation,
-    CudaCheckResult,
-    recommend_model_bundle,
-    run_cuda_smoke_check,
-    validate_downloaded_profile,
+from launderlab.setup.model_cache import build_model_readiness_table
+from launderlab.startup_service import (
+    StartupOverview,
+    install_recommended_models,
+    list_jobs_rich,
+    open_local_folder,
+    run_startup_checks,
+    validate_all_cached_models,
 )
 from launderlab.storage.cleanup import cleanup_tmp_dir, reset_application_data
-from launderlab.storage.model_cache import (
-    ModelCacheRecord,
-    delete_cached_model,
-    refresh_model_cache_records,
+from launderlab.storage.model_cache import delete_cached_model
+from launderlab.storage.paths import resolve_storage_paths
+
+UI_THEME = gr.themes.Soft(
+    primary_hue="blue",
+    neutral_hue="zinc",
+    radius_size="md",
 )
-from launderlab.storage.paths import StoragePaths, resolve_storage_paths
-from launderlab.storage.persistent_state import StartupScanResult, scan_startup_state
 
 CUSTOM_CSS = """
-.status-card { padding: 12px 14px; border-radius: 10px; border: 1px solid #d4d4d8; margin-bottom: 8px; }
-.badge-available { color: #166534; font-weight: 700; }
-.badge-restricted { color: #9a3412; font-weight: 700; }
-.badge-experimental { color: #854d0e; font-weight: 700; }
-.badge-blocked { color: #991b1b; font-weight: 700; }
-.progress-wrap { width: 100%; background: #e4e4e7; border-radius: 8px; height: 14px; overflow: hidden; margin: 6px 0; }
-.progress-fill { background: #2563eb; height: 100%; transition: width 0.25s ease; }
+.gradio-container {
+    background: #f4f5f7 !important;
+    color: #18181b !important;
+    max-width: 1280px !important;
+    margin: 0 auto !important;
+}
+.ll-header {
+    padding: 8px 4px 12px 4px;
+}
+.ll-card {
+    background: #ffffff;
+    border: 1px solid #e4e4e7;
+    border-radius: 12px;
+    padding: 18px 20px;
+    margin-bottom: 12px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.ll-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    margin: 12px 0;
+}
+.ll-stat-label {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #71717a;
+    font-weight: 600;
+}
+.ll-stat-value {
+    font-size: 18px;
+    font-weight: 700;
+    color: #18181b;
+    margin-top: 4px;
+}
+.ll-muted {
+    font-size: 13px;
+    color: #52525b;
+    margin-top: 4px;
+}
+.ll-pill {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+}
+.ll-pill-green { background: #dcfce7; color: #166534; }
+.ll-pill-amber { background: #ffedd5; color: #9a3412; }
+.ll-pill-red { background: #fee2e2; color: #991b1b; }
+.ll-pill-blue { background: #dbeafe; color: #1d4ed8; }
+.ll-pill-gray { background: #f4f4f5; color: #3f3f46; }
+.ll-progress-wrap {
+    width: 100%;
+    background: #e4e4e7;
+    border-radius: 999px;
+    height: 10px;
+    overflow: hidden;
+    margin: 8px 0;
+}
+.ll-progress-fill {
+    background: #2563eb;
+    height: 100%;
+    transition: width 0.25s ease;
+}
+.ll-job-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 12px;
+    margin: 8px 0 12px 0;
+}
+.ll-step-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #18181b;
+    margin: 10px 0 4px 0;
+}
+.ll-radio-cards .wrap {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important;
+    gap: 10px !important;
+}
+.ll-radio-cards label {
+    background: #ffffff !important;
+    border: 1px solid #d4d4d8 !important;
+    border-radius: 10px !important;
+    padding: 12px 14px !important;
+}
+.ll-summary-box {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin: 8px 0;
+}
 """
 
 
 class ActiveJobCoordinator:
-    """Coordinates a single local background processing thread for the UI."""
+    """Coordinates one local background processing worker for the Gradio UI."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -83,7 +169,7 @@ class ActiveJobCoordinator:
     ) -> None:
         with self._lock:
             if self.thread is not None and self.thread.is_alive():
-                raise LaunderLabError("A job is already running in this LaunderLab session.")
+                raise LaunderLabError("A job is already running. Pause or cancel it before starting another.")
             ctrl = JobControl()
             self.control = ctrl
             self.job_dir = job_dir
@@ -101,7 +187,7 @@ class ActiveJobCoordinator:
                 except LaunderLabError as exc:
                     self.last_error = exc.user_message
                 except Exception as exc:
-                    self.last_error = f"Unexpected processing error: {exc}"
+                    self.last_error = f"Processing error: {exc}"
 
             t = threading.Thread(target=_worker, daemon=True, name=f"launderlab-{job_dir.name}")
             self.thread = t
@@ -111,98 +197,224 @@ class ActiveJobCoordinator:
         with self._lock:
             if self.control and self.thread and self.thread.is_alive():
                 self.control.request_pause()
-                return "Pause requested; job will stop cleanly after the current image."
-            return "No active job is currently running."
+                return "Pause requested. Finishing the current image cleanly..."
+            return "No job is currently running."
 
     def request_cancel(self) -> str:
         with self._lock:
             if self.control and self.thread and self.thread.is_alive():
                 self.control.request_cancel()
-                return "Cancellation requested; job will preserve completed outputs after current image."
-            return "No active job is currently running."
+                return "Cancel requested. Completed outputs will be preserved."
+            return "No job is currently running."
 
 
-def _badge_class(status: str) -> str:
-    return {
-        "available": "badge-available",
-        "available_with_restrictions": "badge-restricted",
-        "experimental": "badge-experimental",
-        "blocked": "badge-blocked",
-    }.get(status, "")
+def _pill_class(status: str) -> str:
+    if status in {"available", "completed", "Ready"}:
+        return "ll-pill-green"
+    if status in {"available_with_restrictions", "experimental", "paused", "completed_with_errors", "Hardware changed — recheck recommended"}:
+        return "ll-pill-amber"
+    if status in {"blocked", "failed", "cancelled", "Models missing"}:
+        return "ll-pill-red"
+    if status in {"running"}:
+        return "ll-pill-blue"
+    return "ll-pill-gray"
 
 
-def _format_profile_choices(
+def _friendly_model_badge(cap: CapabilityResult, rec_cached: bool, rec_validated: bool) -> str:
+    if cap.is_blocked:
+        return "Blocked"
+    if rec_validated:
+        return "✓ Ready"
+    if cap.status == "available_with_restrictions":
+        return "Restricted"
+    if cap.status == "experimental":
+        return "Experimental"
+    if rec_cached:
+        return "Cached"
+    return "Not installed"
+
+
+def _friendly_model_choices(
     profiles: list[ModelProfile],
-    caps: dict[str, CapabilityResult],
-    model_records: dict[str, ModelCacheRecord] | None = None,
+    overview: StartupOverview,
 ) -> list[tuple[str, str]]:
+    records = overview.startup.model_records
     choices: list[tuple[str, str]] = []
-    tag_map = {
-        "available": "AVAILABLE",
-        "available_with_restrictions": "RESTRICTED",
-        "experimental": "EXPERIMENTAL",
-        "blocked": "BLOCKED (Disabled)",
-    }
     for prof in profiles:
-        cap = caps[prof.id]
-        tag = tag_map.get(cap.status, cap.status.upper())
-        rec = model_records.get(prof.id) if model_records else None
-        ready_tag = ""
-        if rec is not None and not cap.is_blocked:
-            ready_tag = " | Validated" if rec.runtime_validated else (" | Cached" if rec.cached else " | Not downloaded")
-        choices.append((f"[{tag}{ready_tag}] {prof.label} ({prof.id})", prof.id))
+        cap = overview.capabilities[prof.id]
+        rec = records.get(prof.id)
+        badge = _friendly_model_badge(
+            cap,
+            bool(rec and rec.cached),
+            bool(rec and rec.runtime_validated),
+        )
+        short_name = prof.label.replace(" encode-decode", "").replace(" Empty-Prompt", "")
+        choices.append((f"{short_name} — {badge}", prof.id))
     return choices
 
 
-def _render_capability_card_html(
-    profile: ModelProfile,
-    cap: CapabilityResult,
-    all_mode_profiles: list[ModelProfile],
-    all_caps: dict[str, CapabilityResult],
-    model_records: dict[str, ModelCacheRecord] | None = None,
-) -> str:
-    cls = _badge_class(cap.status)
-    restrictions_html = (
-        f"<div><strong>Restrictions:</strong> {html.escape('; '.join(cap.restrictions))}</div>"
-        if cap.restrictions
-        else ""
+def _render_home_hero_html(overview: StartupOverview) -> str:
+    sys_info = overview.system
+    vram_str = (
+        f"{sys_info.vram_free_gb:.1f} / {sys_info.vram_total_gb:.1f} GB"
+        if sys_info.cuda_available and sys_info.vram_free_gb is not None and sys_info.vram_total_gb is not None
+        else "CPU mode"
     )
-    rec = model_records.get(profile.id) if model_records else None
-    if rec is not None:
-        readiness_str = (
-            f"{rec.status_label} (downloaded={rec.downloaded}, cached={rec.cached}, "
-            f"loadable={rec.loadable}, validated={rec.runtime_validated})"
-        )
-    else:
-        readiness_str = "Cached locally" if cap.cached_locally else "Will download on first run"
-    license_text = html.escape(profile.license_note or "See upstream repository")
+    gpu_str = sys_info.gpu_name or "No CUDA GPU detected"
+    pill_cls = _pill_class(overview.system_status_label)
 
-    others = []
-    for p in all_mode_profiles:
-        c = all_caps[p.id]
-        o_cls = _badge_class(c.status)
-        disabled_note = " — Disabled" if c.is_blocked else ""
-        r_p = model_records.get(p.id) if model_records else None
-        r_label = f" [{r_p.status_label}]" if r_p else ""
-        others.append(
-            f"<li><code>{html.escape(p.id)}</code>: "
-            f"<span class='{o_cls}'>{html.escape(c.status)}{disabled_note}</span>"
-            f"{html.escape(r_label)} — {html.escape(c.reason)}</li>"
+    if overview.startup.needs_first_run_setup:
+        rec_names = ", ".join(
+            overview.bundle.recommendations_by_profile and [
+                k.replace("_", " ").upper() for k in overview.bundle.recommended_profiles
+            ]
+        ) or "SD 1.5 VAE"
+        return (
+            "<div class='ll-card'>"
+            "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;'>"
+            "<div><h2 style='margin:0;'>Welcome to LaunderLab</h2>"
+            "<div class='ll-muted'>Checking your hardware, available models, and workspace...</div></div>"
+            "<span class='ll-pill ll-pill-blue'>First launch setup</span>"
+            "</div>"
+            f"<div style='margin-top:12px;'><strong>Hardware detected:</strong> {html.escape(gpu_str)} ({html.escape(vram_str)})</div>"
+            f"<div style='margin-top:4px;'><strong>Recommended models:</strong> {html.escape(rec_names)} "
+            f"(~{overview.bundle.total_recommended_download_gb:.1f} GB download for uncached items)</div>"
+            "<div class='ll-muted' style='margin-top:6px;'>Click <strong>Install recommended models</strong> below, or skip to start in limited mode.</div>"
+            "</div>"
         )
 
     return (
-        f"<div class='status-card'>"
-        f"<div><strong>{html.escape(profile.label)}</strong> — "
-        f"<span class='{cls}'>{html.escape(cap.status.upper())}</span></div>"
-        f"<div><strong>Model ID:</strong> <code>{html.escape(profile.model_id)}</code> | "
-        f"<strong>VAE ID:</strong> <code>{html.escape(profile.vae_id)}</code></div>"
-        f"<div><strong>Readiness:</strong> {html.escape(readiness_str)}</div>"
-        f"<div><strong>Reason:</strong> {html.escape(cap.reason)}</div>"
-        f"{restrictions_html}"
-        f"<div><strong>Licence:</strong> {license_text}</div>"
-        f"<details style='margin-top:6px'><summary>All profiles in this mode</summary>"
-        f"<ul>{''.join(others)}</ul></details>"
-        f"</div>"
+        "<div class='ll-card'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;'>"
+        "<div><h2 style='margin:0;'>Welcome back</h2>"
+        f"<div class='ll-muted'>System status: <span class='ll-pill {pill_cls}'>{html.escape(overview.system_status_label)}</span></div></div>"
+        f"<div class='ll-muted'>v{__version__} · Local-only</div>"
+        "</div>"
+        "<div class='ll-grid-3' style='margin-top:14px;'>"
+        f"<div><div class='ll-stat-label'>GPU</div><div class='ll-stat-value' style='font-size:15px;'>{html.escape(gpu_str)}</div>"
+        f"<div class='ll-muted'>VRAM: {html.escape(vram_str)}</div></div>"
+        f"<div><div class='ll-stat-label'>Models ready</div><div class='ll-stat-value'>{overview.ready_model_count} validated</div>"
+        f"<div class='ll-muted'>{overview.cached_model_count} cached locally</div></div>"
+        f"<div><div class='ll-stat-label'>Unfinished jobs</div><div class='ll-stat-value'>{overview.unfinished_job_count}</div>"
+        f"<div class='ll-muted'>{'Ready to resume' if overview.unfinished_job_count else 'No interrupted jobs'}</div></div>"
+        "</div></div>"
+    )
+
+
+def _render_home_cards_html(overview: StartupOverview) -> str:
+    sys_info = overview.system
+    hw_state = "CUDA available" if sys_info.cuda_available else "CPU fallback mode"
+    hw_sub = sys_info.gpu_name or "CPU execution only"
+    hw_pill = "ll-pill-green" if sys_info.cuda_available else "ll-pill-amber"
+
+    m_ready = overview.ready_model_count
+    m_cached = overview.cached_model_count
+    m_pill = "ll-pill-green" if m_ready > 0 else ("ll-pill-amber" if m_cached > 0 else "ll-pill-gray")
+    m_text = f"{m_ready} validated" if m_ready > 0 else f"{m_cached} cached"
+
+    j_unfin = overview.unfinished_job_count
+    j_pill = "ll-pill-amber" if j_unfin > 0 else "ll-pill-green"
+    j_text = f"{j_unfin} unfinished" if j_unfin > 0 else "All clear"
+
+    return (
+        "<div class='ll-grid-3'>"
+        "<div class='ll-card'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;'>"
+        "<strong>Hardware</strong>"
+        f"<span class='ll-pill {hw_pill}'>{html.escape(hw_state)}</span></div>"
+        f"<div class='ll-muted' style='margin-top:8px;'>{html.escape(hw_sub)}</div>"
+        "</div>"
+        "<div class='ll-card'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;'>"
+        "<strong>Models</strong>"
+        f"<span class='ll-pill {m_pill}'>{html.escape(m_text)}</span></div>"
+        f"<div class='ll-muted' style='margin-top:8px;'>{len(overview.bundle.recommended_profiles)} recommended for your hardware</div>"
+        "</div>"
+        "<div class='ll-card'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;'>"
+        "<strong>Jobs</strong>"
+        f"<span class='ll-pill {j_pill}'>{html.escape(j_text)}</span></div>"
+        f"<div class='ll-muted' style='margin-top:8px;'>Stored persistently in your workspace</div>"
+        "</div>"
+        "</div>"
+    )
+
+
+def _render_technical_details_md(overview: StartupOverview) -> str:
+    sys_info = overview.system
+    lines = [
+        f"- **OS:** `{sys_info.platform_str}`",
+        f"- **Python / PyTorch:** `{sys_info.python_version}` / `{sys_info.pytorch_version}` (`CUDA={sys_info.cuda_available}`)",
+        f"- **CUDA Check:** {overview.cuda_check.message}",
+        f"- **Data directory:** `{overview.paths.data_root}`",
+        f"- **Model cache:** `{overview.paths.model_cache_dir}`",
+        f"- **Free disk / RAM:** `{sys_info.disk_free_gb:.1f} GB` disk | `{sys_info.ram_available_gb:.1f} / {sys_info.ram_total_gb:.1f} GB` RAM",
+        "",
+        "**Model Capabilities:**",
+    ]
+    for row in overview.bundle.readiness_rows:
+        lines.append(
+            f"- `{row.profile_id}` (`{row.model_id}`): {row.hardware_status} — {row.readiness_summary}"
+        )
+    return "\n".join(lines)
+
+
+def _render_model_note_html(profile: ModelProfile, overview: StartupOverview) -> str:
+    cap = overview.capabilities[profile.id]
+    rec = overview.startup.model_records.get(profile.id)
+    badge = _friendly_model_badge(
+        cap, bool(rec and rec.cached), bool(rec and rec.runtime_validated)
+    )
+    pill = _pill_class(cap.status)
+    short_name = profile.label.replace(" encode-decode", "").replace(" Empty-Prompt", "")
+    extra = ""
+    if cap.restrictions:
+        extra = f"<div class='ll-muted'>Note: {html.escape('; '.join(cap.restrictions))}</div>"
+    return (
+        "<div class='ll-card' style='padding:12px 14px;margin:6px 0;'>"
+        f"<strong>{html.escape(short_name)}</strong> "
+        f"<span class='ll-pill {pill}'>{html.escape(badge)}</span>"
+        f"<div class='ll-muted'>{html.escape(cap.reason)}</div>"
+        f"{extra}"
+        "</div>"
+    )
+
+
+def _render_review_summary_html(
+    *,
+    input_count: int | None,
+    mode: str,
+    profile: ModelProfile,
+    strength: float,
+    output_format: str,
+    est_seconds: float | None,
+    req_bytes: int | None,
+) -> str:
+    count_str = f"{input_count:,} images" if input_count is not None else "No dataset uploaded yet"
+    mode_str = "VAE encode–decode" if mode == "vae_encode_decode" else "Stable Diffusion img2img"
+    short_name = profile.label.replace(" encode-decode", "").replace(" Empty-Prompt", "")
+    eff_strength = 0.0 if mode == "vae_encode_decode" else strength
+
+    if est_seconds is None:
+        time_str = "—"
+    elif est_seconds >= 90:
+        time_str = f"~{est_seconds / 60.0:.1f} minutes"
+    else:
+        time_str = f"~{est_seconds:.1f} seconds"
+
+    disk_str = f"~{req_bytes / (1024**3):.2f} GB" if req_bytes is not None else "—"
+
+    return (
+        "<div class='ll-summary-box'>"
+        "<div style='font-weight:700;margin-bottom:8px;'>Ready to process</div>"
+        f"<div><strong>Input:</strong> {html.escape(count_str)}</div>"
+        f"<div><strong>Mode:</strong> {html.escape(mode_str)}</div>"
+        f"<div><strong>Model:</strong> {html.escape(short_name)}</div>"
+        f"<div><strong>Strength:</strong> {eff_strength:.2f} ({html.escape(classify_strength_band(mode, eff_strength))})</div>"
+        f"<div><strong>Output:</strong> {html.escape(output_format.upper())}</div>"
+        f"<div><strong>Estimated time:</strong> {html.escape(time_str)}</div>"
+        f"<div><strong>Required disk space:</strong> {html.escape(disk_str)}</div>"
+        "</div>"
     )
 
 
@@ -215,100 +427,99 @@ def _render_progress_html(
     eta: float | None,
 ) -> str:
     pct = int(round((completed / total) * 100)) if total > 0 else 0
-    eta_str = f"{eta:.1f}s" if eta is not None else "—"
-    cur = html.escape(current_file or "Idle")
+    if eta is None:
+        eta_str = "—"
+    elif eta >= 90:
+        eta_str = f"{eta / 60.0:.1f} min"
+    else:
+        eta_str = f"{eta:.1f}s"
+    cur = html.escape(current_file or "Waiting to start")
+    pill = _pill_class(state)
     return (
-        f"<div><strong>State:</strong> {html.escape(state)} | "
-        f"<strong>Progress:</strong> {completed}/{total} ({pct}%) | "
-        f"<strong>Speed:</strong> {throughput:.2f} img/s | <strong>ETA:</strong> {eta_str}</div>"
-        f"<div class='progress-wrap'><div class='progress-fill' style='width:{pct}%'></div></div>"
-        f"<div><strong>Current file:</strong> <code>{cur}</code></div>"
+        "<div class='ll-card'>"
+        f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
+        f"<strong>Progress: {completed} / {total} ({pct}%)</strong>"
+        f"<span class='ll-pill {pill}'>{html.escape(state)}</span></div>"
+        f"<div class='ll-progress-wrap'><div class='ll-progress-fill' style='width:{pct}%'></div></div>"
+        f"<div class='ll-muted'>Speed: {throughput:.2f} images/sec · Estimated remaining: {eta_str}</div>"
+        f"<div class='ll-muted'>Current image: <code>{cur}</code></div>"
+        "</div>"
     )
+
+
+def _render_job_cards_html(jobs: list[dict[str, Any]]) -> str:
+    if not jobs:
+        return (
+            "<div class='ll-card'>"
+            "<strong>No jobs yet</strong>"
+            "<div class='ll-muted'>Create a dataset on the Create dataset tab to start your first laundering job.</div>"
+            "</div>"
+        )
+
+    cards: list[str] = ["<div class='ll-job-grid'>"]
+    for item in jobs:
+        state = str(item["state"])
+        pill = _pill_class(state)
+        short_model = str(item["profile_label"]).replace(" encode-decode", "").replace(" Empty-Prompt", "")
+        size_mb = item["size_bytes"] / (1024**2)
+        size_str = f"{size_mb / 1024:.2f} GB" if size_mb >= 1024 else f"{size_mb:.1f} MB"
+        date_str = str(item["created_at"])[:10]
+
+        if state == "running":
+            eta = item.get("eta_seconds")
+            eta_s = f"{eta / 60:.1f} min" if eta and eta >= 90 else (f"{eta:.0f}s" if eta else "—")
+            body = (
+                f"<div>Progress: <strong>{item['completed']} / {item['total']}</strong></div>"
+                f"<div class='ll-muted'>Speed: {item['throughput']:.2f} images/sec · Remaining: {eta_s}</div>"
+            )
+        elif state == "completed":
+            body = (
+                f"<div>Output: <strong>{item['completed']} images</strong></div>"
+                f"<div class='ll-muted'>Created: {html.escape(date_str)} · Size: {size_str}</div>"
+            )
+        else:
+            failed_note = f" ({item['failed']} failed)" if item["failed"] else ""
+            body = (
+                f"<div>Progress: <strong>{item['completed']} / {item['total']}</strong>"
+                f"{failed_note}</div>"
+                f"<div class='ll-muted'>Model: {html.escape(short_model)} · Strength: {float(item['strength']):.2f}</div>"
+            )
+
+        lock_badge = ""
+        if item.get("lock_alive"):
+            lock_badge = " <span class='ll-pill ll-pill-blue'>In use</span>"
+        elif item.get("locked"):
+            lock_badge = " <span class='ll-pill ll-pill-amber'>Stale lock</span>"
+
+        cards.append(
+            "<div class='ll-card' style='margin-bottom:0;'>"
+            "<div style='display:flex;justify-content:space-between;align-items:center;gap:6px;'>"
+            f"<strong>{html.escape(str(item['job_id']))}</strong>"
+            f"<div><span class='ll-pill {pill}'>{html.escape(state)}</span>{lock_badge}</div>"
+            "</div>"
+            f"<div style='margin-top:8px;'>{body}</div>"
+            "</div>"
+        )
+    cards.append("</div>")
+    return "".join(cards)
 
 
 def _read_log_tail(log_path: Path, max_lines: int = 80) -> str:
     if not log_path.is_file():
-        return ""
+        return "No log entries recorded yet."
     lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    return "\n".join(lines[-max_lines:])
+    return "\n".join(lines[-max_lines:]) or "No log entries recorded yet."
 
 
-def _render_startup_banner_md(startup: StartupScanResult) -> str:
-    alerts: list[str] = []
-    if startup.needs_first_run_setup:
-        alerts.append(
-            "**First-Run Setup:** Please review your hardware scan, choose a recommended model bundle (or skip), "
-            "and click **Download & Validate Selected Models** in the **Setup & Models** tab."
-        )
-    if startup.hardware_changed:
-        reasons = "; ".join(startup.hardware_change_reasons)
-        alerts.append(
-            f"**Hardware Changed:** Detected changes since last setup ({reasons}). "
-            "Re-run validation in **Setup & Models** or **System check**."
-        )
-    if startup.missing_selected_models:
-        alerts.append(
-            f"**Selected Models Missing:** {', '.join(startup.missing_selected_models)}. "
-            "Re-download them in **Setup & Models** or switch to another profile."
-        )
-    if startup.unfinished_jobs:
-        alerts.append(
-            f"**Previous Jobs Found:** {len(startup.unfinished_jobs)} unfinished/resumable job(s) in "
-            f"`{startup.paths.jobs_dir}`. Open **Job history** to resume or inspect."
-        )
-    if not alerts:
-        return (
-            f"**Workspace Ready:** Persistent data stored at `{startup.paths.data_root}` | "
-            f"Model cache: `{startup.paths.model_cache_dir}`."
-        )
-    return "\n\n".join(f"> {a}" for a in alerts)
-
-
-def _render_bundle_md(
-    sys_info: SystemCapabilities,
-    cuda_check: CudaCheckResult,
-    bundle: BundleRecommendation,
-    paths: StoragePaths,
-) -> str:
-    gpu_str = (
-        f"{sys_info.gpu_name} ({sys_info.vram_total_gb:.2f} GB total, {sys_info.vram_free_gb:.2f} GB free)"
-        if sys_info.cuda_available
-        else "CPU-only (CUDA unavailable)"
-    )
-    rec_str = ", ".join(bundle.recommended_profiles) or "None"
-    not_rec_str = ", ".join(bundle.not_recommended_profiles) or "None"
-    blk_str = ", ".join(bundle.blocked_profiles) or "None"
-    return (
-        f"### System Detected & Bundle Recommendation\n"
-        f"- **GPU / VRAM:** {gpu_str}\n"
-        f"- **CUDA Check:** {cuda_check.message}\n"
-        f"- **System RAM / Free Disk:** {sys_info.ram_total_gb:.1f} GB RAM | {sys_info.disk_free_gb:.1f} GB free\n"
-        f"- **Persistent Data Root:** `{paths.data_root}`\n"
-        f"- **Model Cache Directory:** `{paths.model_cache_dir}`\n"
-        f"- **Recommended Bundle:** `{bundle.bundle_label}` -> **{rec_str}** "
-        f"(approx. {bundle.total_recommended_download_gb:.2f} GB download for uncached items)\n"
-        f"- **Not Recommended:** {not_rec_str} | **Blocked:** {blk_str}"
-    )
-
-
-def _readiness_table_rows(bundle: BundleRecommendation) -> list[list[Any]]:
-    return [
-        [
-            r.profile_id,
-            r.model_id,
-            r.approx_download_size_gb,
-            r.disk_usage_gb,
-            r.hardware_status,
-            "Yes" if r.downloaded else "No",
-            "Yes" if r.cached else "No",
-            "Yes" if r.loadable else "No",
-            "Yes" if r.runtime_validated else "No",
-            r.readiness_summary,
-            r.recommendation,
-            r.license_note,
-        ]
-        for r in bundle.readiness_rows
-    ]
+def _strength_presets_from_custom(val: float | None, mode: str) -> str:
+    if mode == "vae_encode_decode":
+        return "0.00 — locked for exact VAE encode–decode laundering"
+    if val is None:
+        return "Enter a strength between 0.01 and 1.00"
+    if abs(float(val)) < 1e-9:
+        return "Strength 0.00 uses VAE encode–decode mode. Switch methods above."
+    band = classify_strength_band(mode, float(val))
+    return f"Selected: {float(val):.2f} ({band})"
 
 
 def build_app(
@@ -316,291 +527,195 @@ def build_app(
     settings: AppSettings | None = None,
     registry: ModelRegistry | None = None,
 ) -> gr.Blocks:
-    """Construct the LaunderLab Gradio Blocks interface."""
+    """Construct the streamlined 4-tab LaunderLab Gradio interface."""
     cfg_settings = settings or load_app_settings()
     reg = registry or load_model_registry()
     coordinator = ActiveJobCoordinator()
 
-    initial_paths = resolve_storage_paths(
-        data_root=cfg_settings.data_root,
-        model_cache_dir=cfg_settings.model_cache_dir,
-    )
-    initial_startup = scan_startup_state(initial_paths, registry=reg)
-    initial_sys = initial_startup.system
-    initial_caps = evaluate_all_profiles(initial_sys, registry=reg)
-    initial_cuda_check = run_cuda_smoke_check(initial_sys)
-    initial_bundle = recommend_model_bundle(
-        initial_sys, initial_caps, initial_startup.model_records, registry=reg
-    )
-
+    initial_overview = run_startup_checks(settings=cfg_settings, registry=reg)
     vae_profiles = reg.list_profiles(mode="vae_encode_decode")
-    default_profile_id = vae_profiles[0].id if vae_profiles else reg.list_profiles()[0].id
-    selectable_profiles = [
-        p.id for p in reg.list_profiles() if not initial_caps[p.id].is_blocked
+    default_profile = vae_profiles[0] if vae_profiles else reg.list_profiles()[0]
+    initial_jobs = list_jobs_rich(cfg_settings, registry=reg)
+
+    selectable_models = [
+        (p.label.replace(" encode-decode", "").replace(" Empty-Prompt", ""), p.id)
+        for p in reg.list_profiles()
+        if not initial_overview.capabilities[p.id].is_blocked
     ]
 
-    initial_tab = (
-        "setup"
-        if (initial_startup.needs_first_run_setup or initial_startup.hardware_changed)
-        else "create"
-    )
-
-    def _system_summary_md(sys_info: SystemCapabilities, paths: StoragePaths) -> str:
-        gpu_line = (
-            f"{sys_info.gpu_name} ({sys_info.gpu_compute_capability}, "
-            f"VRAM {sys_info.vram_free_gb:.2f}/{sys_info.vram_total_gb:.2f} GB via {sys_info.vram_source})"
-            if sys_info.cuda_available
-            else "None detected (CPU-only mode)"
-        )
-        missing_pkgs = [k for k, v in sys_info.packages.items() if not v.get("installed")]
-        pkg_line = "All required packages installed" if missing_pkgs == [] else f"Missing: {', '.join(missing_pkgs)}"
-        return (
-            f"### Local System Summary\n"
-            f"- **OS:** `{sys_info.platform_str}`\n"
-            f"- **Python / PyTorch:** `{sys_info.python_version}` / `{sys_info.pytorch_version}` (CUDA={sys_info.cuda_available}, CUDA={sys_info.cuda_version})\n"
-            f"- **GPU:** {gpu_line}\n"
-            f"- **System RAM / CPU:** {sys_info.ram_available_gb:.1f} / {sys_info.ram_total_gb:.1f} GB RAM | {sys_info.cpu_count} cores\n"
-            f"- **Data Root / Model Cache:** `{paths.data_root}` | `{paths.model_cache_dir}`\n"
-            f"- **Jobs Workspace:** `{sys_info.workspace_path}` (Writable={sys_info.workspace_writable}, Free={sys_info.disk_free_gb:.1f} GB)\n"
-            f"- **Packages:** {pkg_line}"
-        )
-
-    def _capability_rows(
-        caps: dict[str, CapabilityResult],
-        records: dict[str, ModelCacheRecord],
-    ) -> list[list[Any]]:
-        rows: list[list[Any]] = []
-        for prof in reg.list_profiles():
-            cap = caps[prof.id]
-            rec = records.get(prof.id)
-            dr = cap.dry_run
-            dr_text = (
-                f"{'PASS' if dr.passed else 'SKIP' if dr.skipped else 'FAIL'}"
-                f"{f' ({dr.peak_vram_gb} GB)' if dr.peak_vram_gb is not None else ''}"
-                if dr
-                else ("PASS" if rec and rec.runtime_validated else "Not run")
-            )
-            rows.append(
-                [
-                    prof.id,
-                    prof.mode,
-                    prof.model_id,
-                    cap.status,
-                    rec.status_label if rec else ("Cached" if cap.cached_locally else "Not cached"),
-                    cap.recommended_device,
-                    cap.recommended_dtype,
-                    cap.recommended_batch_size,
-                    "; ".join(cap.restrictions) if cap.restrictions else "None",
-                    dr_text,
-                    cap.reason,
-                ]
-            )
-        return rows
-
-    def _job_history_rows(cur_settings: AppSettings) -> list[list[Any]]:
-        mgr = JobManager(settings=cur_settings, registry=reg)
-        rows = []
-        for item in mgr.list_jobs():
-            lock_str = (
-                "Active lock"
-                if item.get("lock_alive")
-                else ("Stale lock" if item.get("locked") else "Unlocked")
-            )
-            rows.append(
-                [
-                    item["job_id"],
-                    item["state"],
-                    item["profile"],
-                    item["mode"],
-                    item["strength"],
-                    item["completed"],
-                    item["failed"],
-                    item["total"],
-                    lock_str,
-                    item["updated_at"],
-                    item["job_dir"],
-                ]
-            )
-        return rows
-
     with gr.Blocks(
-        title="LaunderLab — Local Forensic Laundering Dataset Generator",
+        title="LaunderLab",
         analytics_enabled=False,
     ) as demo:
         settings_state = gr.State(cfg_settings.to_dict())
-        system_state = gr.State(initial_sys)
-        caps_state = gr.State(initial_caps)
-        model_records_state = gr.State(initial_startup.model_records)
+        overview_state = gr.State(initial_overview)
         current_job_dir_state = gr.State("")
+        validation_meta_state = gr.State({"count": None, "est_s": None, "req_bytes": None})
 
-        gr.Markdown(
-            f"# LaunderLab v{__version__}\n"
-            "Local-only, hardware-aware Stable Diffusion dataset generator for forensic laundering detection research. "
-            "All images, models, manifests, and job state persist locally on `127.0.0.1`."
+        gr.HTML(
+            "<div class='ll-header'>"
+            "<h1 style='margin:0;font-size:26px;'>LaunderLab</h1>"
+            "<div class='ll-muted'>Local research dataset generator for Stable Diffusion laundering detection</div>"
+            "</div>"
         )
-        startup_banner_md = gr.Markdown(value=_render_startup_banner_md(initial_startup))
 
-        with gr.Tabs(selected=initial_tab) as main_tabs:
-            # TAB 0: SETUP & MODELS
-            with gr.Tab("Setup & Models", id="setup"):
-                gr.Markdown("### First-Run Setup Wizard & Model Cache Manager")
-                setup_summary_md = gr.Markdown(
-                    value=_render_bundle_md(
-                        initial_sys, initial_cuda_check, initial_bundle, initial_paths
-                    )
-                )
+        with gr.Tabs(selected="home") as main_tabs:
+            # ================================================================
+            # TAB 1: HOME
+            # ================================================================
+            with gr.Tab("Home", id="home"):
+                home_hero_html = gr.HTML(value=_render_home_hero_html(initial_overview))
+
+                # Primary dashboard actions
                 with gr.Row():
-                    setup_data_root_tb = gr.Textbox(
-                        label="Persistent Data Directory",
-                        value=str(initial_paths.data_root),
+                    home_create_btn = gr.Button(
+                        "Create dataset",
+                        variant="primary",
+                        visible=not initial_overview.startup.needs_first_run_setup,
                     )
-                    setup_cache_dir_tb = gr.Textbox(
-                        label="Model Cache Directory",
-                        value=str(initial_paths.model_cache_dir),
+                    home_resume_btn = gr.Button(
+                        "Resume job",
+                        variant="secondary",
+                        visible=(
+                            not initial_overview.startup.needs_first_run_setup
+                            and initial_overview.unfinished_job_count > 0
+                        ),
                     )
-                    setup_rescan_btn = gr.Button("Rescan Hardware & Cache", variant="secondary")
+                    home_install_btn = gr.Button(
+                        "Install recommended models",
+                        variant="primary",
+                        visible=initial_overview.startup.needs_first_run_setup,
+                    )
+                    home_skip_btn = gr.Button(
+                        "Skip model download",
+                        variant="secondary",
+                        visible=initial_overview.startup.needs_first_run_setup,
+                    )
 
-                setup_readiness_df = gr.Dataframe(
-                    headers=[
-                        "Profile",
-                        "Model ID",
-                        "Approx GB",
-                        "Disk GB",
-                        "Hardware Status",
-                        "Downloaded",
-                        "Cached",
-                        "Loadable",
-                        "Runtime-Validated",
-                        "Readiness",
-                        "Recommendation",
-                        "Licence",
-                    ],
-                    value=_readiness_table_rows(initial_bundle),
+                with gr.Accordion(
+                    "Customize first-run model selection",
+                    open=False,
+                    visible=initial_overview.startup.needs_first_run_setup,
+                ) as home_custom_acc:
+                    home_custom_cbg = gr.CheckboxGroup(
+                        label="Choose models to download and validate",
+                        choices=selectable_models,
+                        value=initial_overview.bundle.recommended_profiles,
+                    )
+                    home_license_cb = gr.Checkbox(
+                        label="I accept upstream Stable Diffusion model licences for selected downloads.",
+                        value=True,
+                    )
+                    home_install_custom_btn = gr.Button(
+                        "Download & validate selected models", variant="secondary"
+                    )
+
+                home_setup_status_tb = gr.Textbox(
+                    label="Setup status",
+                    visible=False,
                     interactive=False,
-                    wrap=True,
+                    lines=3,
                 )
 
+                home_cards_html = gr.HTML(value=_render_home_cards_html(initial_overview))
+
                 with gr.Row():
-                    setup_bundle_radio = gr.Radio(
-                        label="Setup Mode",
+                    home_manage_models_btn = gr.Button("Manage models", variant="secondary", size="sm")
+                    home_open_jobs_btn = gr.Button("Open jobs", variant="secondary", size="sm")
+
+                with gr.Accordion("View technical details", open=False):
+                    home_tech_md = gr.Markdown(value=_render_technical_details_md(initial_overview))
+
+            # ================================================================
+            # TAB 2: CREATE DATASET
+            # ================================================================
+            with gr.Tab("Create dataset", id="create"), gr.Row():
+                # Left column: Step-by-step configuration
+                with gr.Column(scale=6):
+                    gr.HTML("<div class='ll-step-title'>Step 1 — Select dataset</div>")
+                    zip_upload = gr.File(
+                        label="Upload ZIP archive",
+                        file_types=[".zip"],
+                        type="filepath",
+                    )
+                    dataset_summary_tb = gr.Textbox(
+                        label="Dataset check",
+                        value="No dataset selected",
+                        lines=4,
+                        interactive=False,
+                    )
+
+                    gr.HTML("<div class='ll-step-title'>Step 2 — Select laundering method</div>")
+                    mode_radio = gr.Radio(
+                        label="Laundering method",
+                        show_label=False,
+                        elem_classes=["ll-radio-cards"],
                         choices=[
-                            ("Download recommended models", "recommended"),
-                            ("Customize selection", "custom"),
-                            ("Skip model download", "skip"),
-                        ],
-                        value="recommended",
-                    )
-                    setup_custom_cbg = gr.CheckboxGroup(
-                        label="Selected Model Profiles (non-blocked)",
-                        choices=selectable_profiles,
-                        value=initial_bundle.recommended_profiles,
-                        interactive=True,
-                    )
-
-                setup_license_cb = gr.Checkbox(
-                    label="I accept the upstream Stable Diffusion model licences for the selected models.",
-                    value=False,
-                )
-                with gr.Row():
-                    setup_apply_btn = gr.Button(
-                        "Download & Validate Selected Models", variant="primary"
-                    )
-                    setup_validate_only_btn = gr.Button(
-                        "Validate Already-Cached Models Only", variant="secondary"
-                    )
-                    setup_skip_btn = gr.Button("Skip Model Download & Save Setup", variant="secondary")
-                    setup_remove_dd = gr.Dropdown(
-                        label="Remove Cached Model",
-                        choices=[p.id for p in reg.list_profiles()],
-                        value=default_profile_id,
-                    )
-                    setup_remove_btn = gr.Button("Delete Selected Cache", variant="stop")
-
-                setup_status_tb = gr.Textbox(
-                    label="Setup & Model Validation Log",
-                    lines=5,
-                    interactive=False,
-                    value="Ready. Review recommended models or skip to enter limited mode.",
-                )
-
-            # TAB 1: CREATE DATASET
-            with gr.Tab("Create dataset", id="create"):  # noqa: SIM117
-                with gr.Row():
-                    with gr.Column(scale=5):
-                        gr.Markdown("### 1. Input Dataset")
-                        zip_upload = gr.File(
-                            label="Upload Input Dataset ZIP",
-                            file_types=[".zip"],
-                            type="filepath",
-                        )
-                        with gr.Row():
-                            validate_btn = gr.Button("Validate ZIP", variant="secondary")
-                            estimate_btn = gr.Button("Estimate Runtime & Disk", variant="secondary")
-                        validation_box = gr.Textbox(
-                            label="Validation & Estimation Report",
-                            lines=7,
-                            interactive=False,
-                            value="Upload a ZIP archive and click 'Validate ZIP' to inspect files, dimensions, and disk requirements.",
-                        )
-
-                        gr.Markdown("### 2. Model & Laundering Configuration")
-                        mode_dd = gr.Dropdown(
-                            label="Processing Mode",
-                            choices=[
-                                ("VAE encode-decode (exact s = 0.00)", "vae_encode_decode"),
-                                ("Empty-prompt Img2Img (s > 0.00)", "img2img"),
-                            ],
-                            value="vae_encode_decode",
-                        )
-                        profile_dd = gr.Dropdown(
-                            label="Model Profile",
-                            choices=_format_profile_choices(
-                                vae_profiles, initial_caps, initial_startup.model_records
+                            (
+                                "VAE encode–decode — Exact s = 0 laundering (fastest, recommended base case)",
+                                "vae_encode_decode",
                             ),
-                            value=default_profile_id,
-                        )
-                        capability_html = gr.HTML(
-                            value=_render_capability_card_html(
-                                reg.get(default_profile_id),
-                                initial_caps[default_profile_id],
-                                vae_profiles,
-                                initial_caps,
-                                initial_startup.model_records,
+                            (
+                                "Stable Diffusion img2img — Low-strength denoising (requires more VRAM)",
+                                "img2img",
+                            ),
+                        ],
+                        value="vae_encode_decode",
+                    )
+
+                    gr.HTML("<div class='ll-step-title'>Step 3 — Select model</div>")
+                    profile_dd = gr.Dropdown(
+                        label="Model",
+                        choices=_friendly_model_choices(vae_profiles, initial_overview),
+                        value=default_profile.id,
+                    )
+                    model_note_html = gr.HTML(
+                        value=_render_model_note_html(default_profile, initial_overview)
+                    )
+                    with gr.Accordion("Model identifiers & licences", open=False):
+                        model_ids_md = gr.Markdown(
+                            value=(
+                                f"- **Model ID:** `{default_profile.model_id}`\n"
+                                f"- **VAE ID:** `{default_profile.vae_id}`\n"
+                                f"- **Licence:** {default_profile.license_note}"
                             )
                         )
 
-                        with gr.Row():
-                            strength_preset_dd = gr.Dropdown(
-                                label="Strength Preset",
-                                choices=["0.00", "0.05", "0.10", "0.20", "0.30", "0.50", "Custom"],
-                                value="0.00",
-                                interactive=False,
-                            )
-                            strength_num = gr.Number(
-                                label="Strength (s)",
-                                value=0.0,
-                                minimum=0.0,
-                                maximum=1.0,
-                                step=0.01,
-                                interactive=False,
-                            )
-                            semantic_label_tb = gr.Textbox(
-                                label="Semantic Class",
-                                value="laundered_s0",
-                                interactive=False,
-                            )
+                    gr.HTML("<div class='ll-step-title'>Step 4 — Configure strength</div>")
+                    vae_strength_info = gr.Markdown(
+                        value="**0.00** — locked for exact VAE encode–decode laundering",
+                        visible=True,
+                    )
+                    with gr.Group(visible=False) as img2img_strength_group:
+                        strength_preset_radio = gr.Radio(
+                            label="Strength presets",
+                            choices=["0.05", "0.10", "0.20", "Custom"],
+                            value="0.10",
+                        )
+                        strength_num = gr.Number(
+                            label="Custom strength (0.01–1.00)",
+                            value=0.10,
+                            minimum=0.01,
+                            maximum=1.0,
+                            step=0.01,
+                            visible=False,
+                        )
+                        strength_selected_md = gr.Markdown(
+                            value="Selected: **0.10** (`laundered_low`)"
+                        )
 
+                    gr.HTML("<div class='ll-step-title'>Step 5 — Advanced options</div>")
+                    with gr.Accordion("Advanced options", open=False):
                         with gr.Row():
                             steps_num = gr.Number(
-                                label="Inference Steps (img2img)",
+                                label="Inference steps (img2img)",
                                 value=20,
                                 minimum=1,
                                 maximum=200,
                                 precision=0,
-                                interactive=False,
                             )
                             scheduler_dd = gr.Dropdown(
-                                label="Scheduler (img2img)",
+                                label="Scheduler",
                                 choices=[
                                     "DDIMScheduler",
                                     "EulerDiscreteScheduler",
@@ -608,861 +723,764 @@ def build_app(
                                     "PNDMScheduler",
                                 ],
                                 value="DDIMScheduler",
-                                interactive=False,
                             )
                             latent_mode_dd = gr.Dropdown(
-                                label="VAE Latent Mode",
-                                choices=[
-                                    ("mean (deterministic, recommended)", "mean"),
-                                    ("sample (stochastic)", "sample"),
-                                ],
+                                label="VAE latent mode",
+                                choices=[("mean (deterministic)", "mean"), ("sample", "sample")],
                                 value="mean",
-                                interactive=True,
                             )
-
                         with gr.Row():
                             seed_policy_dd = gr.Dropdown(
-                                label="Seed Policy",
+                                label="Seed policy",
                                 choices=["derived", "fixed"],
                                 value="derived",
                             )
-                            job_seed_num = gr.Number(
-                                label="Job Seed",
-                                value=12345,
-                                precision=0,
+                            job_seed_num = gr.Number(label="Job seed", value=12345, precision=0)
+                            batch_override_num = gr.Number(
+                                label="Batch size", value=1, minimum=1, maximum=8, precision=0
                             )
+                        with gr.Row():
                             output_fmt_dd = gr.Dropdown(
-                                label="Output Format",
+                                label="Output format",
                                 choices=["png", "jpg", "webp"],
                                 value="png",
                             )
                             jpeg_quality_num = gr.Number(
-                                label="Output JPEG/WEBP Quality",
-                                value=95,
-                                minimum=1,
-                                maximum=100,
-                                precision=0,
+                                label="JPEG/WEBP quality", value=95, minimum=1, maximum=100, precision=0
                             )
-
-                        with gr.Accordion("Optional Post-Processing (Robustness Variants)", open=False):
+                            image_policy_dd = gr.Dropdown(
+                                label="Padding / resize policy",
+                                choices=[
+                                    ("Pad to multiple of 8 (recommended)", "pad_to_multiple_of_8"),
+                                    ("Center crop", "center_crop"),
+                                    ("Resize", "resize"),
+                                ],
+                                value="pad_to_multiple_of_8",
+                            )
+                        with gr.Row():
+                            device_override_dd = gr.Dropdown(
+                                label="Device", choices=["auto", "cuda", "cpu"], value="auto"
+                            )
+                            dtype_override_dd = gr.Dropdown(
+                                label="Dtype",
+                                choices=["auto", "float16", "bfloat16", "float32"],
+                                value="auto",
+                            )
+                            offload_override_dd = gr.Dropdown(
+                                label="CPU offload",
+                                choices=["auto", "enabled", "disabled"],
+                                value="auto",
+                            )
+                        with gr.Row():
+                            vae_slicing_cb = gr.Checkbox(label="VAE slicing", value=True)
+                            attn_slicing_cb = gr.Checkbox(label="Attention slicing", value=True)
+                            diag_export_cb = gr.Checkbox(
+                                label="Export diagnostic diff maps", value=False
+                            )
+                            risky_override_cb = gr.Checkbox(
+                                label="Allow risky hardware override", value=False
+                            )
+                        gr.Markdown("**Post-processing (optional robustness variant)**")
+                        with gr.Row():
                             pp_enabled_cb = gr.Checkbox(
-                                label="Enable post-processing (preserves raw output separately)",
-                                value=False,
+                                label="Enable post-processing (preserves raw output)", value=False
                             )
-                            with gr.Row():
-                                pp_resize_num = gr.Number(
-                                    label="Resize Scale (e.g. 0.5, leave empty for none)",
-                                    value=None,
-                                )
-                                pp_interp_dd = gr.Dropdown(
-                                    label="Resize Interpolation",
-                                    choices=["lanczos", "bilinear", "bicubic", "nearest"],
-                                    value="lanczos",
-                                )
-                                pp_jpeg_num = gr.Number(
-                                    label="JPEG Recompression Quality (e.g. 80)",
-                                    value=None,
-                                )
-                            with gr.Row():
-                                pp_blur_num = gr.Number(
-                                    label="Gaussian Blur Radius (optional)",
-                                    value=None,
-                                )
-                                pp_fmt_dd = gr.Dropdown(
-                                    label="Post-Processed Format (optional)",
-                                    choices=["same", "png", "jpg", "webp"],
-                                    value="same",
-                                )
-
-                        auto_defaults_tb = gr.Textbox(
-                            label="Automatic Hardware-Safe Defaults",
-                            value=(
-                                f"Device={initial_caps[default_profile_id].recommended_device} | "
-                                f"Dtype={initial_caps[default_profile_id].recommended_dtype} | "
-                                f"Batch={initial_caps[default_profile_id].recommended_batch_size} | "
-                                f"CPU Offload={initial_caps[default_profile_id].use_cpu_offload}"
-                            ),
-                            interactive=False,
-                        )
-
-                        with gr.Accordion("Advanced Settings & Overrides", open=False):
-                            gr.Markdown(
-                                "> **Warning:** Overriding hardware-safe defaults may trigger CUDA out-of-memory errors."
+                            pp_resize_num = gr.Number(label="Resize scale", value=None)
+                            pp_interp_dd = gr.Dropdown(
+                                label="Interpolation",
+                                choices=["lanczos", "bilinear", "bicubic", "nearest"],
+                                value="lanczos",
                             )
-                            with gr.Row():
-                                image_policy_dd = gr.Dropdown(
-                                    label="Image Size Policy",
-                                    choices=[
-                                        ("pad_to_multiple_of_8 (recommended)", "pad_to_multiple_of_8"),
-                                        ("center_crop", "center_crop"),
-                                        ("resize", "resize"),
-                                    ],
-                                    value="pad_to_multiple_of_8",
-                                )
-                                device_override_dd = gr.Dropdown(
-                                    label="Device Override",
-                                    choices=["auto", "cuda", "cpu"],
-                                    value="auto",
-                                )
-                                dtype_override_dd = gr.Dropdown(
-                                    label="Dtype Override",
-                                    choices=["auto", "float16", "bfloat16", "float32"],
-                                    value="auto",
-                                )
-                            with gr.Row():
-                                batch_override_num = gr.Number(
-                                    label="Batch Size",
-                                    value=1,
-                                    minimum=1,
-                                    maximum=8,
-                                    precision=0,
-                                )
-                                offload_override_dd = gr.Dropdown(
-                                    label="CPU Offload",
-                                    choices=["auto", "enabled", "disabled"],
-                                    value="auto",
-                                )
-                                vae_slicing_cb = gr.Checkbox(label="Enable VAE Slicing", value=True)
-                                attn_slicing_cb = gr.Checkbox(label="Enable Attention Slicing", value=True)
-                            with gr.Row():
-                                diag_export_cb = gr.Checkbox(
-                                    label="Export diagnostic difference maps separately",
-                                    value=False,
-                                )
-                                risky_override_cb = gr.Checkbox(
-                                    label="Allow risky override (acknowledges OOM risk)",
-                                    value=False,
-                                )
-
-                    with gr.Column(scale=5):
-                        gr.Markdown("### 3. Confirmation & Execution")
-                        confirm_cb = gr.Checkbox(
-                            label="I have reviewed the validation report and hardware capability status and confirm starting this local job.",
-                            value=False,
-                        )
-                        with gr.Row():
-                            start_btn = gr.Button(
-                                "Start Job",
-                                variant="primary",
-                                interactive=not initial_caps[default_profile_id].is_blocked,
+                            pp_jpeg_num = gr.Number(label="JPEG quality", value=None)
+                            pp_blur_num = gr.Number(label="Blur radius", value=None)
+                            pp_fmt_dd = gr.Dropdown(
+                                label="Format override",
+                                choices=["same", "png", "jpg", "webp"],
+                                value="same",
                             )
-                            pause_btn = gr.Button("Pause", variant="secondary")
-                            resume_btn = gr.Button("Resume", variant="secondary")
-                            cancel_btn = gr.Button("Cancel", variant="stop")
 
-                        action_status_tb = gr.Textbox(
-                            label="Job Status / Messages",
-                            lines=2,
-                            interactive=False,
-                            value="Ready.",
+                # Right column: Review & Run + Progress & Preview
+                with gr.Column(scale=5):
+                    gr.HTML("<div class='ll-step-title'>Step 6 — Review and run</div>")
+                    review_summary_html = gr.HTML(
+                        value=_render_review_summary_html(
+                            input_count=None,
+                            mode="vae_encode_decode",
+                            profile=default_profile,
+                            strength=0.0,
+                            output_format="png",
+                            est_seconds=None,
+                            req_bytes=None,
                         )
-                        progress_html = gr.HTML(
-                            value=_render_progress_html(0, 0, "idle", None, 0.0, None)
-                        )
-                        with gr.Row():
-                            cnt_completed = gr.Number(label="Completed", value=0, interactive=False, precision=0)
-                            cnt_failed = gr.Number(label="Failed", value=0, interactive=False, precision=0)
-                            cnt_skipped = gr.Number(label="Skipped/Corrupted", value=0, interactive=False, precision=0)
-                            cnt_remaining = gr.Number(label="Remaining", value=0, interactive=False, precision=0)
-
-                        gr.Markdown("### 4. Live Preview & Diagnostic Difference")
-                        with gr.Row():
-                            preview_orig = gr.Image(label="Original", type="filepath", height=220)
-                            preview_laun = gr.Image(label="Laundered", type="filepath", height=220)
-                            preview_diff = gr.Image(
-                                label="Amplified Diff Map (|orig-laun| x8)",
-                                type="filepath",
-                                height=220,
-                            )
-                        preview_meta_tb = gr.Textbox(
-                            label="Preview Metadata & Timing",
-                            lines=3,
-                            interactive=False,
-                        )
-
-                        gr.Markdown("### 5. Outputs & Logs")
-                        with gr.Row():
-                            download_zip_btn = gr.DownloadButton(
-                                label="Download laundered_dataset.zip",
-                                visible=False,
-                            )
-                            download_manifest_btn = gr.DownloadButton(
-                                label="Download manifest.csv",
-                                visible=False,
-                            )
-                        log_box = gr.Textbox(
-                            label="Processing Log",
-                            lines=10,
-                            interactive=False,
-                        )
-
-            # TAB 2: SYSTEM CHECK
-            with gr.Tab("System check", id="system"):
-                gr.Markdown("### Hardware Preflight & Model Capability Matrix")
-                with gr.Row():
-                    refresh_sys_btn = gr.Button("Refresh System Check", variant="primary")
-                    dry_run_profile_dd = gr.Dropdown(
-                        label="Dry-Run Target Profile",
-                        choices=[p.id for p in reg.list_profiles()],
-                        value=default_profile_id,
                     )
-                    dry_run_download_cb = gr.Checkbox(
-                        label="Allow weight download for dry-run",
+                    confirm_cb = gr.Checkbox(
+                        label="I have reviewed the dataset check and confirm starting local processing.",
                         value=False,
                     )
-                    run_dry_run_btn = gr.Button("Run Safe Dry-Run", variant="secondary")
-
-                system_md = gr.Markdown(value=_system_summary_md(initial_sys, initial_paths))
-                dry_run_tb = gr.Textbox(label="Dry-Run Result", lines=3, interactive=False)
-                capability_df = gr.Dataframe(
-                    headers=[
-                        "Profile ID",
-                        "Mode",
-                        "Model ID",
-                        "Hardware Status",
-                        "Readiness",
-                        "Device",
-                        "Dtype",
-                        "Batch",
-                        "Restrictions",
-                        "Dry-Run",
-                        "Reason",
-                    ],
-                    value=_capability_rows(initial_caps, initial_startup.model_records),
-                    interactive=False,
-                    wrap=True,
-                )
-
-            # TAB 3: JOB HISTORY
-            with gr.Tab("Job history", id="history"):
-                gr.Markdown("### Persistent Local Jobs")
-                refresh_jobs_btn = gr.Button("Refresh Job List", variant="secondary")
-                jobs_df = gr.Dataframe(
-                    headers=[
-                        "Job ID",
-                        "State",
-                        "Profile",
-                        "Mode",
-                        "Strength",
-                        "Completed",
-                        "Failed",
-                        "Total",
-                        "Lock",
-                        "Updated At",
-                        "Job Directory",
-                    ],
-                    value=_job_history_rows(cfg_settings),
-                    interactive=False,
-                )
-                with gr.Row():
-                    selected_job_dir_tb = gr.Textbox(
-                        label="Selected Job Directory",
-                        placeholder="Paste or click a job row's directory path",
+                    start_btn = gr.Button(
+                        "Start processing",
+                        variant="primary",
+                        interactive=not initial_overview.capabilities[default_profile.id].is_blocked,
                     )
-                with gr.Row():
-                    hist_resume_btn = gr.Button("Resume Selected Job", variant="primary")
-                    hist_retry_btn = gr.Button("Retry Failed Files", variant="secondary")
-                    hist_package_btn = gr.Button("Package Output ZIP", variant="secondary")
-                    hist_recover_lock_btn = gr.Button("Recover Stale Lock", variant="secondary")
-                    hist_delete_btn = gr.Button("Delete Selected Job", variant="stop")
-                hist_status_tb = gr.Textbox(label="Job Action Output", lines=3, interactive=False)
-                with gr.Row():
-                    hist_download_zip = gr.DownloadButton(label="Download Job ZIP", visible=False)
-                    hist_download_manifest = gr.DownloadButton(label="Download Job Manifest", visible=False)
+                    action_status_tb = gr.Textbox(
+                        label="Status",
+                        value="Upload a ZIP dataset to begin.",
+                        interactive=False,
+                        lines=2,
+                    )
 
+                    progress_html = gr.HTML(
+                        value=_render_progress_html(0, 0, "idle", None, 0.0, None)
+                    )
+                    with gr.Row():
+                        pause_btn = gr.Button("Pause", variant="secondary", size="sm")
+                        resume_btn = gr.Button("Resume", variant="secondary", size="sm")
+                        cancel_btn = gr.Button("Cancel", variant="stop", size="sm")
+
+                    with gr.Row():
+                        download_zip_btn = gr.DownloadButton(
+                            label="Download ZIP", variant="primary", visible=False
+                        )
+                        download_manifest_btn = gr.DownloadButton(
+                            label="Download manifest", variant="secondary", visible=False
+                        )
+
+                    with gr.Row():
+                        preview_orig = gr.Image(label="Original", type="filepath", height=180)
+                        preview_laun = gr.Image(label="Laundered", type="filepath", height=180)
+                        preview_diff = gr.Image(label="Diff map", type="filepath", height=180)
+                    preview_meta_tb = gr.Textbox(
+                        label="Preview details",
+                        interactive=False,
+                        lines=2,
+                    )
+
+                    with gr.Accordion("View logs", open=False):
+                        log_box = gr.Textbox(label="Processing log", lines=10, interactive=False)
+
+            # ================================================================
+            # TAB 3: JOBS
+            # ================================================================
+            with gr.Tab("Jobs", id="jobs"):
+                with gr.Row():
+                    gr.Markdown("### Your Jobs")
+                    refresh_jobs_btn = gr.Button("Refresh", variant="secondary", size="sm")
+
+                jobs_cards_html = gr.HTML(value=_render_job_cards_html(initial_jobs))
+
+                job_selector_dd = gr.Dropdown(
+                    label="Select job",
+                    choices=[
+                        (
+                            f"{j['job_id']} — {j['state']} ({j['completed']}/{j['total']})",
+                            j["job_dir"],
+                        )
+                        for j in initial_jobs
+                    ],
+                    value=initial_jobs[0]["job_dir"] if initial_jobs else None,
+                )
+
+                with gr.Row():
+                    hist_resume_btn = gr.Button("Resume job", variant="primary")
+                    hist_download_zip = gr.DownloadButton(
+                        label="Download ZIP",
+                        value=initial_jobs[0]["final_zip_path"] if initial_jobs and initial_jobs[0]["final_zip_path"] else None,
+                        visible=bool(initial_jobs and initial_jobs[0]["final_zip_path"]),
+                    )
+                    hist_open_folder_btn = gr.Button("Open folder", variant="secondary")
+                    hist_view_manifest = gr.DownloadButton(
+                        label="View manifest",
+                        value=initial_jobs[0]["manifest_path"] if initial_jobs and initial_jobs[0]["manifest_path"] else None,
+                        visible=bool(initial_jobs and initial_jobs[0]["manifest_path"]),
+                    )
+
+                with gr.Row():
+                    hist_retry_btn = gr.Button("Retry failed", variant="secondary", size="sm")
+                    hist_package_btn = gr.Button("Package ZIP", variant="secondary", size="sm")
+                    hist_delete_btn = gr.Button("Delete", variant="stop", size="sm")
+
+                hist_status_tb = gr.Textbox(label="Job action status", interactive=False, lines=2)
+
+                with gr.Accordion("View logs & technical details", open=False):
+                    hist_log_tb = gr.Textbox(
+                        label="Selected job log",
+                        value=_read_log_tail(Path(initial_jobs[0]["log_path"]))
+                        if initial_jobs and initial_jobs[0]["log_path"]
+                        else "Select a job to inspect logs.",
+                        lines=10,
+                        interactive=False,
+                    )
+                    hist_recover_lock_btn = gr.Button(
+                        "Recover stale lock (if crashed)", variant="secondary", size="sm"
+                    )
+
+            # ================================================================
             # TAB 4: SETTINGS
+            # ================================================================
             with gr.Tab("Settings", id="settings"):
-                gr.Markdown("### Persistent Workspace & Safety Settings")
+                gr.Markdown("### Storage")
                 with gr.Row():
                     set_data_root_tb = gr.Textbox(
-                        label="Persistent Data Root",
-                        value=cfg_settings.data_root,
+                        label="Data directory", value=cfg_settings.data_root
                     )
                     set_cache_dir_tb = gr.Textbox(
-                        label="Model Cache Directory",
-                        value=cfg_settings.model_cache_dir,
+                        label="Model cache directory", value=cfg_settings.model_cache_dir
                     )
-                    set_workspace_tb = gr.Textbox(
-                        label="Jobs Directory",
-                        value=cfg_settings.workspace_dir,
+                    set_retention_num = gr.Number(
+                        label="Temporary-file retention (hours)",
+                        value=cfg_settings.temp_retention_hours,
+                        precision=0,
                     )
                 with gr.Row():
-                    set_max_zip_num = gr.Number(label="Max Input ZIP Size (MB)", value=cfg_settings.max_archive_size_mb, precision=0)
-                    set_max_ext_num = gr.Number(label="Max Extracted Size (MB)", value=cfg_settings.max_extracted_size_mb, precision=0)
-                    set_max_px_num = gr.Number(label="Max Image Pixels", value=cfg_settings.max_image_pixels, precision=0)
+                    set_max_zip_num = gr.Number(
+                        label="Max input ZIP (MB)",
+                        value=cfg_settings.max_archive_size_mb,
+                        precision=0,
+                    )
+                    set_max_ext_num = gr.Number(
+                        label="Max extracted size (MB)",
+                        value=cfg_settings.max_extracted_size_mb,
+                        precision=0,
+                    )
+                    set_max_px_num = gr.Number(
+                        label="Max image pixels",
+                        value=cfg_settings.max_image_pixels,
+                        precision=0,
+                    )
                 with gr.Row():
-                    set_retention_num = gr.Number(label="Temp Retention Hours", value=cfg_settings.temp_retention_hours, precision=0)
-                    set_port_num = gr.Number(label="Default Local Port (127.0.0.1)", value=cfg_settings.default_port, precision=0)
-                    set_risky_cb = gr.Checkbox(label="Allow advanced risky overrides", value=cfg_settings.allow_risky_overrides)
-                with gr.Row():
-                    save_settings_btn = gr.Button("Save Settings", variant="primary")
-                    clean_tmp_btn = gr.Button("Clean Temp Files", variant="secondary")
-                settings_status_tb = gr.Textbox(label="Settings Status", interactive=False)
+                    save_settings_btn = gr.Button("Save changes", variant="primary")
+                    open_data_folder_btn = gr.Button("Open data folder", variant="secondary")
+                settings_status_tb = gr.Textbox(label="Storage status", interactive=False)
 
-                gr.Markdown(
-                    "### Model Management & Destructive Reset\n"
-                    "- Use the **Setup & Models** tab to download, validate, or delete cached models.\n"
-                    "- Closing LaunderLab preserves all models, jobs, manifests, outputs, and `setup.json`."
+                gr.Markdown("### Models")
+                with gr.Row():
+                    settings_validate_models_btn = gr.Button("Validate models", variant="secondary")
+                    settings_download_rec_btn = gr.Button(
+                        "Download recommended models", variant="secondary"
+                    )
+                with gr.Accordion("Manage downloaded models", open=False):
+                    models_readiness_df = gr.Dataframe(
+                        headers=[
+                            "Profile",
+                            "Hardware",
+                            "Downloaded",
+                            "Cached",
+                            "Loadable",
+                            "Validated",
+                            "Disk (GB)",
+                            "Recommendation",
+                        ],
+                        value=[
+                            [
+                                r.profile_id,
+                                r.hardware_status,
+                                "Yes" if r.downloaded else "No",
+                                "Yes" if r.cached else "No",
+                                "Yes" if r.loadable else "No",
+                                "Yes" if r.runtime_validated else "No",
+                                r.disk_usage_gb,
+                                r.recommendation,
+                            ]
+                            for r in initial_overview.bundle.readiness_rows
+                        ],
+                        interactive=False,
+                    )
+                    with gr.Row():
+                        dl_extra_cbg = gr.CheckboxGroup(
+                            label="Download additional models",
+                            choices=selectable_models,
+                            value=[],
+                        )
+                        dl_extra_license_cb = gr.Checkbox(
+                            label="Accept upstream model licences",
+                            value=True,
+                        )
+                    dl_extra_btn = gr.Button("Download selected models", variant="secondary")
+                    with gr.Row():
+                        rm_model_dd = gr.Dropdown(
+                            label="Remove cached model",
+                            choices=[p.id for p in reg.list_profiles()],
+                            value=default_profile.id,
+                        )
+                        rm_model_btn = gr.Button("Remove cached files", variant="stop")
+                models_action_tb = gr.Textbox(label="Model status", interactive=False, lines=2)
+
+                gr.Markdown("### Hardware")
+                run_hw_check_btn = gr.Button("Run hardware check", variant="secondary")
+                hw_status_tb = gr.Textbox(
+                    label="Hardware check result",
+                    value=f"{initial_overview.system.gpu_name or 'CPU-only'} — {initial_overview.cuda_check.message}",
+                    interactive=False,
                 )
-                with gr.Accordion("Reset Application Data (Destructive)", open=False):
+                with gr.Accordion("View technical details", open=False):
+                    settings_tech_md = gr.Markdown(
+                        value=_render_technical_details_md(initial_overview)
+                    )
+
+                gr.Markdown("### Danger zone")
+                with gr.Row():
+                    clear_tmp_btn = gr.Button("Clear temporary files", variant="secondary")
+                with gr.Accordion("Reset application data", open=False):
                     gr.Markdown(
-                        "> **Warning:** Resetting deletes saved jobs, generated outputs, logs, setup settings, "
-                        "and optionally downloaded models. This cannot be undone."
+                        "Deleting resets setup settings, saved jobs, generated outputs, logs, and optionally downloaded models. "
+                        "Type **DELETE** to confirm."
                     )
                     reset_keep_models_cb = gr.Checkbox(
-                        label="Keep downloaded Hugging Face models",
-                        value=False,
+                        label="Keep downloaded Hugging Face models", value=False
                     )
                     reset_confirm_tb = gr.Textbox(
-                        label="Type DELETE to confirm reset",
-                        placeholder="DELETE",
+                        label="Confirmation (type DELETE)", placeholder="DELETE"
                     )
-                    reset_app_btn = gr.Button("Reset Application Data", variant="stop")
-                    reset_status_tb = gr.Textbox(label="Reset Status", interactive=False)
+                    reset_app_btn = gr.Button("Reset application data", variant="stop")
+                danger_status_tb = gr.Textbox(label="Cleanup / reset status", interactive=False)
 
-            # TAB 5: ABOUT
-            with gr.Tab("About", id="about"):
-                gr.Markdown(
-                    """
-### About LaunderLab
+        _ = main_tabs
 
-**LaunderLab** is a local-only research tool for generating reproducible Stable Diffusion-laundered datasets for forensic detection studies.
+        # ================================================================
+        # SHARED REFRESH & EVENT WIRING
+        # ================================================================
 
-#### Laundering Semantics
-- **`laundered_s0` (`s = 0.00`, VAE encode-decode mode):** Passes the image strictly through `image -> VAE encoder -> latent mean -> VAE decoder -> output` without running any text encoder, U-Net denoiser, scheduler, or prompt.
-- **`laundered_low` (`0.01–0.10`, empty-prompt img2img):** Low-strength image-to-image denoising with empty prompt `""`.
-- **`laundered_medium` (`0.11–0.20`, empty-prompt img2img):** Moderate / held-out laundering strength.
-- **`edited_stress` (`0.21–0.50`) & `high_strength` (`> 0.50`):** Stronger image modifications reported separately from clean laundering.
-
-#### Persistent Storage & Reproducibility
-- All jobs, manifests, outputs, logs, and `setup.json` are stored persistently outside the virtualenv (`~/.local/share/launderlab` on Linux by default).
-- Every source image receives a stable `parent_id` (`fam_<sha256[:16]>`). Split datasets strictly by `parent_id` to prevent train/test family leakage.
-- Binds strictly to `127.0.0.1` by default with analytics disabled and zero image uploads.
-                    """
-                )
-
-        # ---- Setup & Model Manager handlers ----
-
-        def _refresh_all_views(
-            data_root_str: str,
-            cache_dir_str: str,
+        def _refresh_overview_bundle(
+            cur_settings_dict: dict[str, Any],
             mode: str,
             profile_id: str,
         ):
-            paths = resolve_storage_paths(
-                data_root=data_root_str or None,
-                model_cache_dir=cache_dir_str or None,
-            )
-            startup = scan_startup_state(paths, registry=reg)
-            sys_info = startup.system
-            caps = evaluate_all_profiles(sys_info, registry=reg)
-            cuda_chk = run_cuda_smoke_check(sys_info)
-            bundle = recommend_model_bundle(
-                sys_info, caps, startup.model_records, registry=reg
-            )
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            ov = run_startup_checks(settings=cur_settings, registry=reg)
             mode_profiles = reg.list_profiles(mode=mode)
-            target_pid = profile_id if profile_id in {p.id for p in mode_profiles} else mode_profiles[0].id
+            target_pid = (
+                profile_id
+                if profile_id in {p.id for p in mode_profiles}
+                else mode_profiles[0].id
+            )
+            target_prof = reg.get(target_pid)
+            model_rows = [
+                [
+                    r.profile_id,
+                    r.hardware_status,
+                    "Yes" if r.downloaded else "No",
+                    "Yes" if r.cached else "No",
+                    "Yes" if r.loadable else "No",
+                    "Yes" if r.runtime_validated else "No",
+                    r.disk_usage_gb,
+                    r.recommendation,
+                ]
+                for r in ov.bundle.readiness_rows
+            ]
             return (
-                sys_info,
-                caps,
-                startup.model_records,
-                _render_startup_banner_md(startup),
-                _render_bundle_md(sys_info, cuda_chk, bundle, paths),
-                _readiness_table_rows(bundle),
+                ov,
+                _render_home_hero_html(ov),
+                _render_home_cards_html(ov),
+                _render_technical_details_md(ov),
+                gr.update(visible=not ov.startup.needs_first_run_setup),
                 gr.update(
-                    choices=[p.id for p in reg.list_profiles() if not caps[p.id].is_blocked],
-                    value=bundle.recommended_profiles,
+                    visible=(
+                        not ov.startup.needs_first_run_setup
+                        and ov.unfinished_job_count > 0
+                    )
                 ),
-                _system_summary_md(sys_info, paths),
-                _capability_rows(caps, startup.model_records),
+                gr.update(visible=ov.startup.needs_first_run_setup),
+                gr.update(visible=ov.startup.needs_first_run_setup),
+                gr.update(visible=ov.startup.needs_first_run_setup),
                 gr.update(
-                    choices=_format_profile_choices(mode_profiles, caps, startup.model_records),
+                    choices=_friendly_model_choices(mode_profiles, ov),
                     value=target_pid,
                 ),
-                _render_capability_card_html(
-                    reg.get(target_pid),
-                    caps[target_pid],
-                    mode_profiles,
-                    caps,
-                    startup.model_records,
-                ),
+                _render_model_note_html(target_prof, ov),
+                model_rows,
+                _render_technical_details_md(ov),
+                f"{ov.system.gpu_name or 'CPU-only'} — {ov.cuda_check.message}",
             )
 
-        setup_rescan_btn.click(
-            fn=_refresh_all_views,
-            inputs=[setup_data_root_tb, setup_cache_dir_tb, mode_dd, profile_dd],
-            outputs=[
-                system_state,
-                caps_state,
-                model_records_state,
-                startup_banner_md,
-                setup_summary_md,
-                setup_readiness_df,
-                setup_custom_cbg,
-                system_md,
-                capability_df,
-                profile_dd,
-                capability_html,
-            ],
+        _overview_outputs = [
+            overview_state,
+            home_hero_html,
+            home_cards_html,
+            home_tech_md,
+            home_create_btn,
+            home_resume_btn,
+            home_install_btn,
+            home_skip_btn,
+            home_custom_acc,
+            profile_dd,
+            model_note_html,
+            models_readiness_df,
+            settings_tech_md,
+            hw_status_tb,
+        ]
+
+        # ---- Home actions ----
+        home_create_btn.click(
+            fn=lambda: gr.Tabs(selected="create"), outputs=[main_tabs]
+        )
+        home_open_jobs_btn.click(
+            fn=lambda: gr.Tabs(selected="jobs"), outputs=[main_tabs]
+        )
+        home_resume_btn.click(
+            fn=lambda: gr.Tabs(selected="jobs"), outputs=[main_tabs]
+        )
+        home_manage_models_btn.click(
+            fn=lambda: gr.Tabs(selected="settings"), outputs=[main_tabs]
         )
 
-        def _on_setup_bundle_radio(choice: str, sys_info: SystemCapabilities, caps: dict[str, CapabilityResult], records: dict[str, ModelCacheRecord]):
-            bundle = recommend_model_bundle(sys_info, caps, records, registry=reg)
-            if choice == "recommended":
-                return gr.update(value=bundle.recommended_profiles, interactive=False)
-            if choice == "skip":
-                return gr.update(value=[], interactive=False)
-            return gr.update(interactive=True)
-
-        setup_bundle_radio.change(
-            fn=_on_setup_bundle_radio,
-            inputs=[setup_bundle_radio, system_state, caps_state, model_records_state],
-            outputs=[setup_custom_cbg],
-        )
-
-        def _run_setup_action(
+        def _home_setup_action(
             bundle_choice: str,
-            custom_selected: list[str],
-            data_root_str: str,
-            cache_dir_str: str,
+            custom_ids: list[str],
             accepted: bool,
             do_download: bool,
-            do_validate: bool,
+            cur_settings_dict: dict[str, Any],
             mode: str,
             profile_id: str,
-            cur_settings_dict: dict[str, Any],
         ):
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            logs: list[str] = []
             try:
-                logs: list[str] = []
-                res = execute_setup_wizard(
+                res = install_recommended_models(
                     bundle_choice=bundle_choice,
-                    custom_profiles=custom_selected,
-                    data_root=data_root_str or None,
-                    model_cache_dir=cache_dir_str or None,
+                    custom_profiles=custom_ids,
                     accept_licenses=accepted,
                     run_downloads=do_download,
-                    run_validation=do_validate,
+                    run_validation=do_download,
+                    data_root=cur_settings.data_root,
+                    model_cache_dir=cur_settings.model_cache_dir,
                     registry=reg,
-                    progress_callback=lambda pid, m: logs.append(f"[{pid}] {m}"),
+                    progress_callback=lambda pid, msg: logs.append(f"[{pid}] {msg}"),
                 )
                 if res.errors:
                     for err in res.errors:
-                        logs.append(f"ERROR [{err['profile']}/{err['stage']}]: {err['error']}")
+                        logs.append(f"{err['profile']}: {err['error']}")
+                elif bundle_choice == "skip":
+                    logs.append("Skipped model download. You can download models anytime under Settings.")
                 else:
                     logs.append(
-                        f"Setup saved to {res.setup_state.data_root}/setup.json "
-                        f"(validated={res.setup_state.validated_profiles})."
+                        f"Setup complete ({len(res.setup_state.validated_profiles)} model(s) validated)."
                     )
-                new_settings = load_app_settings().to_dict()
+                updated_settings = load_app_settings().to_dict()
             except LaunderLabError as exc:
-                logs = [f"Setup stopped: {exc.user_message}"]
-                new_settings = cur_settings_dict
-            except Exception as exc:
-                logs = [f"Setup failed: {exc}"]
-                new_settings = cur_settings_dict
+                logs = [exc.user_message]
+                updated_settings = cur_settings_dict
 
-            refreshed = _refresh_all_views(data_root_str, cache_dir_str, mode, profile_id)
-            return (*refreshed, new_settings, "\n".join(logs))
-
-        setup_apply_btn.click(
-            fn=lambda b, c, d, mc, lic, m, p, s: _run_setup_action(b, c, d, mc, lic, True, True, m, p, s),
-            inputs=[
-                setup_bundle_radio,
-                setup_custom_cbg,
-                setup_data_root_tb,
-                setup_cache_dir_tb,
-                setup_license_cb,
-                mode_dd,
-                profile_dd,
-                settings_state,
-            ],
-            outputs=[
-                system_state,
-                caps_state,
-                model_records_state,
-                startup_banner_md,
-                setup_summary_md,
-                setup_readiness_df,
-                setup_custom_cbg,
-                system_md,
-                capability_df,
-                profile_dd,
-                capability_html,
-                settings_state,
-                setup_status_tb,
-            ],
-        )
-
-        setup_validate_only_btn.click(
-            fn=lambda c, d, mc, m, p, s: _run_setup_action("custom", c, d, mc, True, False, True, m, p, s),
-            inputs=[
-                setup_custom_cbg,
-                setup_data_root_tb,
-                setup_cache_dir_tb,
-                mode_dd,
-                profile_dd,
-                settings_state,
-            ],
-            outputs=[
-                system_state,
-                caps_state,
-                model_records_state,
-                startup_banner_md,
-                setup_summary_md,
-                setup_readiness_df,
-                setup_custom_cbg,
-                system_md,
-                capability_df,
-                profile_dd,
-                capability_html,
-                settings_state,
-                setup_status_tb,
-            ],
-        )
-
-        setup_skip_btn.click(
-            fn=lambda d, mc, m, p, s: _run_setup_action("skip", [], d, mc, False, False, False, m, p, s),
-            inputs=[
-                setup_data_root_tb,
-                setup_cache_dir_tb,
-                mode_dd,
-                profile_dd,
-                settings_state,
-            ],
-            outputs=[
-                system_state,
-                caps_state,
-                model_records_state,
-                startup_banner_md,
-                setup_summary_md,
-                setup_readiness_df,
-                setup_custom_cbg,
-                system_md,
-                capability_df,
-                profile_dd,
-                capability_html,
-                settings_state,
-                setup_status_tb,
-            ],
-        )
-
-        def _delete_cached_model_ui(
-            target_pid: str,
-            data_root_str: str,
-            cache_dir_str: str,
-            mode: str,
-            profile_id: str,
-        ):
-            paths = resolve_storage_paths(
-                data_root=data_root_str or None, model_cache_dir=cache_dir_str or None
-            )
-            try:
-                _removed, msg = delete_cached_model(
-                    reg.get(target_pid),
-                    model_cache_dir=paths.model_cache_dir,
-                    state_path=paths.model_state_path,
-                    models_dir=paths.models_dir,
-                )
-            except LaunderLabError as exc:
-                msg = exc.user_message
-            refreshed = _refresh_all_views(data_root_str, cache_dir_str, mode, profile_id)
-            return (*refreshed, msg)
-
-        setup_remove_btn.click(
-            fn=_delete_cached_model_ui,
-            inputs=[setup_remove_dd, setup_data_root_tb, setup_cache_dir_tb, mode_dd, profile_dd],
-            outputs=[
-                system_state,
-                caps_state,
-                model_records_state,
-                startup_banner_md,
-                setup_summary_md,
-                setup_readiness_df,
-                setup_custom_cbg,
-                system_md,
-                capability_df,
-                profile_dd,
-                capability_html,
-                setup_status_tb,
-            ],
-        )
-
-        # ---- Create dataset event handlers ----
-
-        def _on_mode_change(
-            mode: str,
-            caps: dict[str, CapabilityResult],
-            records: dict[str, ModelCacheRecord],
-        ):
-            mode_profiles = reg.list_profiles(mode=mode)
-            choices = _format_profile_choices(mode_profiles, caps, records)
-            first_id = mode_profiles[0].id
-            first_prof = reg.get(first_id)
-            cap = caps[first_id]
-            card = _render_capability_card_html(first_prof, cap, mode_profiles, caps, records)
-            defaults = (
-                f"Device={cap.recommended_device} | Dtype={cap.recommended_dtype} | "
-                f"Batch={cap.recommended_batch_size} | CPU Offload={cap.use_cpu_offload}"
-            )
-            if mode == "vae_encode_decode":
-                return (
-                    gr.update(choices=choices, value=first_id),
-                    card,
-                    gr.update(value="0.00", interactive=False),
-                    gr.update(value=0.0, interactive=False),
-                    "laundered_s0",
-                    gr.update(interactive=False),
-                    gr.update(interactive=False),
-                    gr.update(interactive=True),
-                    defaults,
-                    gr.update(interactive=not cap.is_blocked),
-                )
+            refreshed = _refresh_overview_bundle(updated_settings, mode, profile_id)
             return (
-                gr.update(choices=choices, value=first_id),
-                card,
-                gr.update(value="0.10", interactive=True),
-                gr.update(value=0.10, interactive=True),
-                classify_strength_band("img2img", 0.10),
-                gr.update(interactive=True),
-                gr.update(value=first_prof.default_scheduler or "DDIMScheduler", interactive=True),
-                gr.update(interactive=False),
-                defaults,
-                gr.update(interactive=not cap.is_blocked),
+                updated_settings,
+                *refreshed,
+                gr.update(value="\n".join(logs), visible=True),
             )
 
-        mode_dd.change(
-            fn=_on_mode_change,
-            inputs=[mode_dd, caps_state, model_records_state],
-            outputs=[
-                profile_dd,
-                capability_html,
-                strength_preset_dd,
-                strength_num,
-                semantic_label_tb,
-                steps_num,
-                scheduler_dd,
-                latent_mode_dd,
-                auto_defaults_tb,
-                start_btn,
-            ],
+        home_install_btn.click(
+            fn=lambda s, m, p: _home_setup_action("recommended", [], True, True, s, m, p),
+            inputs=[settings_state, mode_radio, profile_dd],
+            outputs=[settings_state, *_overview_outputs, home_setup_status_tb],
+        )
+        home_skip_btn.click(
+            fn=lambda s, m, p: _home_setup_action("skip", [], False, False, s, m, p),
+            inputs=[settings_state, mode_radio, profile_dd],
+            outputs=[settings_state, *_overview_outputs, home_setup_status_tb],
+        )
+        home_install_custom_btn.click(
+            fn=lambda c, lic, s, m, p: _home_setup_action("custom", c, lic, True, s, m, p),
+            inputs=[home_custom_cbg, home_license_cb, settings_state, mode_radio, profile_dd],
+            outputs=[settings_state, *_overview_outputs, home_setup_status_tb],
         )
 
-        def _on_profile_change(
-            profile_id: str,
-            mode: str,
-            caps: dict[str, CapabilityResult],
-            records: dict[str, ModelCacheRecord],
-        ):
-            prof = reg.get(profile_id)
-            cap = caps[profile_id]
-            mode_profiles = reg.list_profiles(mode=mode)
-            card = _render_capability_card_html(prof, cap, mode_profiles, caps, records)
-            defaults = (
-                f"Device={cap.recommended_device} | Dtype={cap.recommended_dtype} | "
-                f"Batch={cap.recommended_batch_size} | CPU Offload={cap.use_cpu_offload}"
-            )
-            sched_val = prof.default_scheduler or "DDIMScheduler"
-            return card, defaults, gr.update(value=sched_val), gr.update(interactive=not cap.is_blocked)
-
-        profile_dd.change(
-            fn=_on_profile_change,
-            inputs=[profile_dd, mode_dd, caps_state, model_records_state],
-            outputs=[capability_html, auto_defaults_tb, scheduler_dd, start_btn],
-        )
-
-        def _on_strength_preset_change(preset: str, mode: str):
+        # ---- Create dataset handlers ----
+        def _current_strength(mode: str, preset: str, custom_val: float | None) -> float:
             if mode == "vae_encode_decode":
-                return 0.0, "laundered_s0"
+                return 0.0
             if preset == "Custom":
-                return gr.update(), gr.update()
-            val = float(preset)
-            if val == 0.0:
-                return 0.0, "Use VAE encode-decode mode for s = 0.00"
-            return val, classify_strength_band(mode, val)
+                return float(custom_val if custom_val is not None else 0.10)
+            return float(preset)
 
-        strength_preset_dd.change(
-            fn=_on_strength_preset_change,
-            inputs=[strength_preset_dd, mode_dd],
-            outputs=[strength_num, semantic_label_tb],
-        )
-
-        def _on_strength_num_change(val: float | None, mode: str):
-            if mode == "vae_encode_decode":
-                return "laundered_s0"
-            if val is None:
-                return "invalid"
-            if abs(float(val)) < 1e-9:
-                return "ERROR: Strength 0.00 requires VAE encode-decode mode"
-            return classify_strength_band(mode, float(val))
-
-        strength_num.change(
-            fn=_on_strength_num_change,
-            inputs=[strength_num, mode_dd],
-            outputs=[semantic_label_tb],
-        )
-
-        def _build_job_config_from_ui(
-            zip_path: str | None,
-            out_dir: str,
-            mode: str,
-            profile_id: str,
-            strength: float | None,
-            steps: float | None,
-            scheduler: str,
-            latent_mode: str,
-            seed_policy: str,
-            job_seed: float | None,
-            out_fmt: str,
-            jpeg_q: float | None,
-            pp_enabled: bool,
-            pp_resize: float | None,
-            pp_interp: str,
-            pp_jpeg: float | None,
-            pp_blur: float | None,
-            pp_fmt: str,
-            image_policy: str,
-            device_ov: str,
-            dtype_ov: str,
-            batch_ov: float | None,
-            offload_ov: str,
-            vae_slicing: bool,
-            attn_slicing: bool,
-            diag_export: bool,
-            risky_ov: bool,
-        ) -> JobConfig:
-            if not zip_path:
-                raise LaunderLabError("Please upload an input dataset ZIP first.")
-            offload_val: bool | None = None
-            if offload_ov == "enabled":
-                offload_val = True
-            elif offload_ov == "disabled":
-                offload_val = False
-            pp_cfg = PostprocessConfig(
-                enabled=bool(pp_enabled),
-                resize_scale=float(pp_resize) if pp_resize is not None else None,
-                resize_interpolation=pp_interp,
-                jpeg_quality=int(pp_jpeg) if pp_jpeg is not None else None,
-                blur_radius=float(pp_blur) if pp_blur is not None else None,
-                output_format=None if pp_fmt == "same" else pp_fmt,
-            )
-            return JobConfig(
-                input_zip=str(zip_path),
-                output_dir=out_dir,
-                profile=profile_id,
-                mode=mode,
-                strength=float(strength if strength is not None else 0.0),
-                inference_steps=int(steps if steps is not None else 20),
-                scheduler=scheduler if mode == "img2img" else None,
-                seed_policy=seed_policy,
-                job_seed=int(job_seed if job_seed is not None else 12345),
-                latent_mode=latent_mode,
-                dtype=dtype_ov,
-                device=device_ov,
-                batch_size=int(batch_ov if batch_ov is not None else 1),
-                image_policy=image_policy,
-                output_format=out_fmt,
-                jpeg_quality=int(jpeg_q) if jpeg_q is not None and out_fmt in {"jpg", "jpeg", "webp"} else None,
-                postprocess=pp_cfg,
-                resume=True,
-                enable_cpu_offload=offload_val,
-                enable_vae_slicing=bool(vae_slicing),
-                enable_attention_slicing=bool(attn_slicing),
-                allow_risky_override=bool(risky_ov),
-                export_diagnostic_diff=bool(diag_export),
-            )
-
-        def _validate_or_estimate(
+        def _on_zip_uploaded(
             zip_path: str | None,
             mode: str,
             profile_id: str,
-            strength: float | None,
+            preset: str,
+            custom_s: float | None,
             steps: float | None,
             out_fmt: str,
             image_policy: str,
             cur_settings_dict: dict[str, Any],
-            sys_info: SystemCapabilities,
-            caps: dict[str, CapabilityResult],
-            existing_job_dir: str,
+            ov: StartupOverview,
         ):
+            prof = reg.get(profile_id)
+            strength = _current_strength(mode, preset, custom_s)
+            if not zip_path:
+                summary = _render_review_summary_html(
+                    input_count=None,
+                    mode=mode,
+                    profile=prof,
+                    strength=strength,
+                    output_format=out_fmt,
+                    est_seconds=None,
+                    req_bytes=None,
+                )
+                return "No dataset selected", "", {"count": None, "est_s": None, "req_bytes": None}, summary
+
             try:
-                if not zip_path:
-                    return "Please upload an input dataset ZIP first.", existing_job_dir
                 cur_settings = AppSettings.from_dict(cur_settings_dict)
                 mgr = JobManager(settings=cur_settings, registry=reg)
-                prof = reg.get(profile_id)
-                cap = caps[profile_id]
+                from launderlab.jobs.manager import generate_job_id
+
+                job_dir = mgr.workspace_root / generate_job_id()
                 tmp_cfg = JobConfig(
                     input_zip=str(zip_path),
-                    output_dir=str(mgr.workspace_root / "pending"),
+                    output_dir=str(job_dir),
                     profile=profile_id,
                     mode=mode,
-                    strength=float(strength if strength is not None else 0.0),
+                    strength=strength if mode == "vae_encode_decode" else max(0.01, strength),
                     inference_steps=int(steps if steps is not None else 20),
                     output_format=out_fmt,
                     image_policy=image_policy,
                 )
                 tmp_cfg.validate(registry=reg)
-
-                from launderlab.jobs.manager import generate_job_id
-
-                job_dir = mgr.workspace_root / generate_job_id()
-                tmp_cfg.output_dir = str(job_dir)
                 mgr.create_job(tmp_cfg, job_dir=job_dir, copy_input_zip=True)
-                report, _ = mgr.validate_job(job_dir, system=sys_info)
-                est_text = (
-                    f"{report.summary_text()}\n\n"
-                    f"Selected Profile: {prof.id} ({cap.status}) — {cap.reason}\n"
-                    f"Job directory staged: {job_dir}"
+                report, _ = mgr.validate_job(job_dir, system=ov.system)
+
+                size_mb = report.extracted_size_bytes / (1024**2)
+                size_str = f"{size_mb / 1024:.2f} GB" if size_mb >= 1024 else f"{size_mb:.1f} MB"
+                ds_text = (
+                    f"{report.supported_count:,} images detected\n"
+                    f"{report.skipped_count} unsupported files skipped\n"
+                    f"{report.corrupted_count} corrupted images found\n"
+                    f"Estimated source size: {size_str}"
                 )
-                return est_text, str(job_dir)
+                meta = {
+                    "count": report.supported_count,
+                    "est_s": report.estimated_duration_seconds,
+                    "req_bytes": report.required_temp_bytes,
+                }
+                summary = _render_review_summary_html(
+                    input_count=report.supported_count,
+                    mode=mode,
+                    profile=prof,
+                    strength=strength,
+                    output_format=out_fmt,
+                    est_seconds=report.estimated_duration_seconds,
+                    req_bytes=report.required_temp_bytes,
+                )
+                return ds_text, str(job_dir), meta, summary
             except LaunderLabError as exc:
-                return f"Validation error: {exc.user_message}", existing_job_dir
-            except Exception as exc:
-                return f"Validation failed: {exc}", existing_job_dir
+                summary = _render_review_summary_html(
+                    input_count=None,
+                    mode=mode,
+                    profile=prof,
+                    strength=strength,
+                    output_format=out_fmt,
+                    est_seconds=None,
+                    req_bytes=None,
+                )
+                return f"Dataset error: {exc.user_message}", "", {"count": None, "est_s": None, "req_bytes": None}, summary
 
-        validate_btn.click(
-            fn=_validate_or_estimate,
+        zip_upload.change(
+            fn=_on_zip_uploaded,
             inputs=[
                 zip_upload,
-                mode_dd,
+                mode_radio,
                 profile_dd,
+                strength_preset_radio,
                 strength_num,
                 steps_num,
                 output_fmt_dd,
                 image_policy_dd,
                 settings_state,
-                system_state,
-                caps_state,
-                current_job_dir_state,
+                overview_state,
             ],
-            outputs=[validation_box, current_job_dir_state],
+            outputs=[dataset_summary_tb, current_job_dir_state, validation_meta_state, review_summary_html],
         )
 
-        estimate_btn.click(
-            fn=_validate_or_estimate,
-            inputs=[
-                zip_upload,
-                mode_dd,
+        def _on_mode_changed(
+            mode: str,
+            ov: StartupOverview,
+            out_fmt: str,
+            meta: dict[str, Any],
+        ):
+            mode_profiles = reg.list_profiles(mode=mode)
+            first = mode_profiles[0]
+            cap = ov.capabilities[first.id]
+            s_val = 0.0 if mode == "vae_encode_decode" else 0.10
+            id_md = (
+                f"- **Model ID:** `{first.model_id}`\n"
+                f"- **VAE ID:** `{first.vae_id}`\n"
+                f"- **Licence:** {first.license_note}"
+            )
+            review = _render_review_summary_html(
+                input_count=meta.get("count"),
+                mode=mode,
+                profile=first,
+                strength=s_val,
+                output_format=out_fmt,
+                est_seconds=meta.get("est_s"),
+                req_bytes=meta.get("req_bytes"),
+            )
+            return (
+                gr.update(choices=_friendly_model_choices(mode_profiles, ov), value=first.id),
+                _render_model_note_html(first, ov),
+                id_md,
+                gr.update(visible=(mode == "vae_encode_decode")),
+                gr.update(visible=(mode == "img2img")),
+                gr.update(value=first.default_scheduler or "DDIMScheduler"),
+                gr.update(interactive=not cap.is_blocked),
+                review,
+            )
+
+        mode_radio.change(
+            fn=_on_mode_changed,
+            inputs=[mode_radio, overview_state, output_fmt_dd, validation_meta_state],
+            outputs=[
                 profile_dd,
-                strength_num,
-                steps_num,
-                output_fmt_dd,
-                image_policy_dd,
-                settings_state,
-                system_state,
-                caps_state,
-                current_job_dir_state,
+                model_note_html,
+                model_ids_md,
+                vae_strength_info,
+                img2img_strength_group,
+                scheduler_dd,
+                start_btn,
+                review_summary_html,
             ],
-            outputs=[validation_box, current_job_dir_state],
         )
 
-        def _start_job(
-            confirmed: bool,
-            zip_path: str | None,
-            existing_job_dir: str,
+        def _on_profile_changed(
+            profile_id: str,
+            mode: str,
+            preset: str,
+            custom_s: float | None,
+            out_fmt: str,
+            ov: StartupOverview,
+            meta: dict[str, Any],
+        ):
+            prof = reg.get(profile_id)
+            cap = ov.capabilities[profile_id]
+            s_val = _current_strength(mode, preset, custom_s)
+            id_md = (
+                f"- **Model ID:** `{prof.model_id}`\n"
+                f"- **VAE ID:** `{prof.vae_id}`\n"
+                f"- **Licence:** {prof.license_note}"
+            )
+            review = _render_review_summary_html(
+                input_count=meta.get("count"),
+                mode=mode,
+                profile=prof,
+                strength=s_val,
+                output_format=out_fmt,
+                est_seconds=meta.get("est_s"),
+                req_bytes=meta.get("req_bytes"),
+            )
+            return (
+                _render_model_note_html(prof, ov),
+                id_md,
+                gr.update(value=prof.default_scheduler or "DDIMScheduler"),
+                gr.update(interactive=not cap.is_blocked),
+                review,
+            )
+
+        profile_dd.change(
+            fn=_on_profile_changed,
+            inputs=[
+                profile_dd,
+                mode_radio,
+                strength_preset_radio,
+                strength_num,
+                output_fmt_dd,
+                overview_state,
+                validation_meta_state,
+            ],
+            outputs=[model_note_html, model_ids_md, scheduler_dd, start_btn, review_summary_html],
+        )
+
+        def _on_strength_preset(
+            preset: str,
+            custom_s: float | None,
             mode: str,
             profile_id: str,
-            strength: float | None,
+            out_fmt: str,
+            meta: dict[str, Any],
+        ):
+            show_custom = preset == "Custom"
+            s_val = _current_strength(mode, preset, custom_s)
+            prof = reg.get(profile_id)
+            review = _render_review_summary_html(
+                input_count=meta.get("count"),
+                mode=mode,
+                profile=prof,
+                strength=s_val,
+                output_format=out_fmt,
+                est_seconds=meta.get("est_s"),
+                req_bytes=meta.get("req_bytes"),
+            )
+            return (
+                gr.update(visible=show_custom),
+                _strength_presets_from_custom(s_val, mode),
+                review,
+            )
+
+        strength_preset_radio.change(
+            fn=_on_strength_preset,
+            inputs=[
+                strength_preset_radio,
+                strength_num,
+                mode_radio,
+                profile_dd,
+                output_fmt_dd,
+                validation_meta_state,
+            ],
+            outputs=[strength_num, strength_selected_md, review_summary_html],
+        )
+
+        def _on_custom_strength(
+            custom_s: float | None,
+            mode: str,
+            profile_id: str,
+            out_fmt: str,
+            meta: dict[str, Any],
+        ):
+            s_val = float(custom_s if custom_s is not None else 0.10)
+            prof = reg.get(profile_id)
+            review = _render_review_summary_html(
+                input_count=meta.get("count"),
+                mode=mode,
+                profile=prof,
+                strength=s_val,
+                output_format=out_fmt,
+                est_seconds=meta.get("est_s"),
+                req_bytes=meta.get("req_bytes"),
+            )
+            return _strength_presets_from_custom(custom_s, mode), review
+
+        strength_num.change(
+            fn=_on_custom_strength,
+            inputs=[strength_num, mode_radio, profile_dd, output_fmt_dd, validation_meta_state],
+            outputs=[strength_selected_md, review_summary_html],
+        )
+
+        output_fmt_dd.change(
+            fn=lambda fmt, m, p, pr, cs, meta: _render_review_summary_html(
+                input_count=meta.get("count"),
+                mode=m,
+                profile=reg.get(p),
+                strength=_current_strength(m, pr, cs),
+                output_format=fmt,
+                est_seconds=meta.get("est_s"),
+                req_bytes=meta.get("req_bytes"),
+            ),
+            inputs=[
+                output_fmt_dd,
+                mode_radio,
+                profile_dd,
+                strength_preset_radio,
+                strength_num,
+                validation_meta_state,
+            ],
+            outputs=[review_summary_html],
+        )
+
+        def _start_processing(
+            confirmed: bool,
+            zip_path: str | None,
+            staged_job_dir: str,
+            mode: str,
+            profile_id: str,
+            preset: str,
+            custom_s: float | None,
             steps: float | None,
             scheduler: str,
             latent_mode: str,
@@ -1470,12 +1488,6 @@ def build_app(
             job_seed: float | None,
             out_fmt: str,
             jpeg_q: float | None,
-            pp_enabled: bool,
-            pp_resize: float | None,
-            pp_interp: str,
-            pp_jpeg: float | None,
-            pp_blur: float | None,
-            pp_fmt: str,
             image_policy: str,
             device_ov: str,
             dtype_ov: str,
@@ -1485,92 +1497,102 @@ def build_app(
             attn_slicing: bool,
             diag_export: bool,
             risky_ov: bool,
+            pp_enabled: bool,
+            pp_resize: float | None,
+            pp_interp: str,
+            pp_jpeg: float | None,
+            pp_blur: float | None,
+            pp_fmt: str,
             cur_settings_dict: dict[str, Any],
-            sys_info: SystemCapabilities,
-            caps: dict[str, CapabilityResult],
+            ov: StartupOverview,
         ):
-            try:
-                if not confirmed:
-                    return (
-                        "Please check the confirmation checkbox after reviewing the validation report.",
-                        existing_job_dir,
-                        gr.update(),
-                    )
-                cap = caps[profile_id]
-                if cap.is_blocked:
-                    return (
-                        f"Blocked profile '{profile_id}' cannot be started: {cap.reason}",
-                        existing_job_dir,
-                        gr.update(),
-                    )
+            if not zip_path:
+                return "Upload a ZIP dataset first.", staged_job_dir
+            if not confirmed:
+                return "Check the confirmation box before starting.", staged_job_dir
+            cap = ov.capabilities[profile_id]
+            if cap.is_blocked and not risky_ov:
+                return f"This model cannot run on your hardware: {cap.reason}", staged_job_dir
 
+            try:
                 cur_settings = AppSettings.from_dict(cur_settings_dict)
                 mgr = JobManager(settings=cur_settings, registry=reg)
                 from launderlab.jobs.manager import generate_job_id
 
-                target_dir = Path(existing_job_dir) if existing_job_dir else (mgr.workspace_root / generate_job_id())
-                cfg = _build_job_config_from_ui(
-                    zip_path,
-                    str(target_dir),
-                    mode,
-                    profile_id,
-                    strength,
-                    steps,
-                    scheduler,
-                    latent_mode,
-                    seed_policy,
-                    job_seed,
-                    out_fmt,
-                    jpeg_q,
-                    pp_enabled,
-                    pp_resize,
-                    pp_interp,
-                    pp_jpeg,
-                    pp_blur,
-                    pp_fmt,
-                    image_policy,
-                    device_ov,
-                    dtype_ov,
-                    batch_ov,
-                    offload_ov,
-                    vae_slicing,
-                    attn_slicing,
-                    diag_export,
-                    risky_ov,
+                target_dir = (
+                    Path(staged_job_dir)
+                    if staged_job_dir
+                    else (mgr.workspace_root / generate_job_id())
+                )
+                offload_val: bool | None = (
+                    True if offload_ov == "enabled" else (False if offload_ov == "disabled" else None)
+                )
+                strength_val = _current_strength(mode, preset, custom_s)
+                cfg = JobConfig(
+                    input_zip=str(zip_path),
+                    output_dir=str(target_dir),
+                    profile=profile_id,
+                    mode=mode,
+                    strength=strength_val,
+                    inference_steps=int(steps if steps is not None else 20),
+                    scheduler=scheduler if mode == "img2img" else None,
+                    seed_policy=seed_policy,
+                    job_seed=int(job_seed if job_seed is not None else 12345),
+                    latent_mode=latent_mode,
+                    dtype=dtype_ov,
+                    device=device_ov,
+                    batch_size=int(batch_ov if batch_ov is not None else 1),
+                    image_policy=image_policy,
+                    output_format=out_fmt,
+                    jpeg_quality=int(jpeg_q)
+                    if jpeg_q is not None and out_fmt in {"jpg", "jpeg", "webp"}
+                    else None,
+                    postprocess=PostprocessConfig(
+                        enabled=bool(pp_enabled),
+                        resize_scale=float(pp_resize) if pp_resize is not None else None,
+                        resize_interpolation=pp_interp,
+                        jpeg_quality=int(pp_jpeg) if pp_jpeg is not None else None,
+                        blur_radius=float(pp_blur) if pp_blur is not None else None,
+                        output_format=None if pp_fmt == "same" else pp_fmt,
+                    ),
+                    resume=True,
+                    enable_cpu_offload=offload_val,
+                    enable_vae_slicing=bool(vae_slicing),
+                    enable_attention_slicing=bool(attn_slicing),
+                    allow_risky_override=bool(risky_ov),
+                    export_diagnostic_diff=bool(diag_export),
                 )
                 cfg.validate(registry=reg)
 
-                val_text: Any
                 if not (target_dir / "input_manifest.csv").is_file():
                     mgr.create_job(cfg, job_dir=target_dir, copy_input_zip=True)
-                    report, _ = mgr.validate_job(target_dir, system=sys_info)
-                    val_text = report.summary_text()
+                    mgr.validate_job(target_dir, system=ov.system)
                 else:
                     from launderlab.config import save_job_config
 
                     save_job_config(cfg, target_dir / "job_config.yaml")
-                    val_text = gr.update()
 
                 coordinator.start_background(
                     manager=mgr,
                     job_dir=target_dir,
-                    system=sys_info,
+                    system=ov.system,
                     capability=cap,
                 )
-                return f"Started job in {target_dir.name}", str(target_dir), val_text
+                return f"Processing started ({target_dir.name}).", str(target_dir)
             except LaunderLabError as exc:
-                return f"Cannot start job: {exc.user_message}", existing_job_dir, gr.update()
+                return f"Cannot start processing: {exc.user_message}", staged_job_dir
             except Exception as exc:
-                return f"Cannot start job: {exc}", existing_job_dir, gr.update()
+                return f"Cannot start processing: {exc}", staged_job_dir
 
         start_btn.click(
-            fn=_start_job,
+            fn=_start_processing,
             inputs=[
                 confirm_cb,
                 zip_upload,
                 current_job_dir_state,
-                mode_dd,
+                mode_radio,
                 profile_dd,
+                strength_preset_radio,
                 strength_num,
                 steps_num,
                 scheduler_dd,
@@ -1579,12 +1601,6 @@ def build_app(
                 job_seed_num,
                 output_fmt_dd,
                 jpeg_quality_num,
-                pp_enabled_cb,
-                pp_resize_num,
-                pp_interp_dd,
-                pp_jpeg_num,
-                pp_blur_num,
-                pp_fmt_dd,
                 image_policy_dd,
                 device_override_dd,
                 dtype_override_dd,
@@ -1594,55 +1610,60 @@ def build_app(
                 attn_slicing_cb,
                 diag_export_cb,
                 risky_override_cb,
+                pp_enabled_cb,
+                pp_resize_num,
+                pp_interp_dd,
+                pp_jpeg_num,
+                pp_blur_num,
+                pp_fmt_dd,
                 settings_state,
-                system_state,
-                caps_state,
+                overview_state,
             ],
-            outputs=[action_status_tb, current_job_dir_state, validation_box],
+            outputs=[action_status_tb, current_job_dir_state],
         )
 
-        def _resume_current_job(
+        def _resume_active_or_current(
             job_dir_str: str,
             profile_id: str,
             cur_settings_dict: dict[str, Any],
-            sys_info: SystemCapabilities,
-            caps: dict[str, CapabilityResult],
+            ov: StartupOverview,
         ):
             if not job_dir_str:
-                return "No job directory selected to resume."
-            cap = caps[profile_id]
+                return "No job selected to resume."
+            cap = ov.capabilities[profile_id]
             if cap.is_blocked:
-                return f"Blocked profile '{profile_id}' cannot be resumed: {cap.reason}"
+                return f"Blocked model cannot resume: {cap.reason}"
             try:
                 cur_settings = AppSettings.from_dict(cur_settings_dict)
                 mgr = JobManager(settings=cur_settings, registry=reg)
                 coordinator.start_background(
                     manager=mgr,
                     job_dir=Path(job_dir_str),
-                    system=sys_info,
+                    system=ov.system,
                     capability=cap,
                 )
-                return f"Resuming job {Path(job_dir_str).name}..."
+                return f"Resuming {Path(job_dir_str).name}..."
             except LaunderLabError as exc:
                 return exc.user_message
 
         pause_btn.click(fn=coordinator.request_pause, outputs=[action_status_tb])
         cancel_btn.click(fn=coordinator.request_cancel, outputs=[action_status_tb])
         resume_btn.click(
-            fn=_resume_current_job,
-            inputs=[current_job_dir_state, profile_dd, settings_state, system_state, caps_state],
+            fn=_resume_active_or_current,
+            inputs=[current_job_dir_state, profile_dd, settings_state, overview_state],
             outputs=[action_status_tb],
         )
 
+        # Background polling timer for live progress & previews
         poll_timer = gr.Timer(value=1.0, active=True)
 
-        def _poll_job_status(job_dir_str: str):
+        def _poll_progress(job_dir_str: str):
             if not job_dir_str:
-                return (gr.update(),) * 13
+                return (gr.update(),) * 9
             job_dir = Path(job_dir_str)
             prog_path = job_dir / "progress.json"
             if not prog_path.is_file():
-                return (gr.update(),) * 13
+                return (gr.update(),) * 9
             progress = load_progress(prog_path)
             prog_html = _render_progress_html(
                 progress.completed_count,
@@ -1652,7 +1673,6 @@ def build_app(
                 progress.throughput_img_per_s,
                 progress.eta_seconds,
             )
-            log_text = _read_log_tail(job_dir / "logs" / "processing.log")
             prev = progress.last_preview or {}
             orig_p = prev.get("original_path") if prev.get("original_path") and Path(prev["original_path"]).is_file() else None
             laun_p = prev.get("laundered_path") if prev.get("laundered_path") and Path(prev["laundered_path"]).is_file() else None
@@ -1661,27 +1681,22 @@ def build_app(
             if prev:
                 stats = prev.get("diff_stats", {})
                 meta_txt = (
-                    f"Sample: {prev.get('sample_id')} | Time: {prev.get('duration_s')}s | "
-                    f"Input: {prev.get('input_dimensions')} -> Output: {prev.get('output_dimensions')}\n"
-                    f"Difference stats: MAE={stats.get('mae')}, RMSE={stats.get('rmse')}, Max={stats.get('max_abs_diff')}"
+                    f"{prev.get('sample_id')} · {prev.get('duration_s')}s · "
+                    f"{prev.get('input_dimensions')} -> {prev.get('output_dimensions')} · "
+                    f"MAE {stats.get('mae')}"
                 )
-
             zip_ready = bool(progress.final_zip_path and Path(progress.final_zip_path).is_file())
             manifest_path = job_dir / "manifest.csv"
             manifest_ready = manifest_path.is_file()
+            log_text = _read_log_tail(job_dir / "logs" / "processing.log")
             status_msg = coordinator.last_error or (
-                f"Job {progress.job_id}: {progress.state}"
-                if not coordinator.is_running()
-                else f"Running {progress.job_id}..."
+                f"Processing {progress.job_id}..."
+                if coordinator.is_running()
+                else f"Job {progress.job_id}: {progress.state}"
             )
-
             return (
                 status_msg,
                 prog_html,
-                progress.completed_count,
-                progress.failed_count,
-                progress.skipped_count,
-                progress.remaining_count,
                 orig_p,
                 laun_p,
                 diff_p,
@@ -1692,15 +1707,11 @@ def build_app(
             )
 
         poll_timer.tick(
-            fn=_poll_job_status,
+            fn=_poll_progress,
             inputs=[current_job_dir_state],
             outputs=[
                 action_status_tb,
                 progress_html,
-                cnt_completed,
-                cnt_failed,
-                cnt_skipped,
-                cnt_remaining,
                 preview_orig,
                 preview_laun,
                 preview_diff,
@@ -1711,128 +1722,63 @@ def build_app(
             ],
         )
 
-        # ---- System Check Tab ----
-        def _refresh_system_check(cur_settings_dict: dict[str, Any], mode: str, profile_id: str):
+        # ---- Jobs tab handlers ----
+        def _refresh_jobs_ui(cur_settings_dict: dict[str, Any], selected_dir: str | None):
             cur_settings = AppSettings.from_dict(cur_settings_dict)
-            paths = resolve_storage_paths(
-                data_root=cur_settings.data_root,
-                model_cache_dir=cur_settings.model_cache_dir,
+            jobs = list_jobs_rich(cur_settings, registry=reg)
+            choices = [
+                (f"{j['job_id']} — {j['state']} ({j['completed']}/{j['total']})", j["job_dir"])
+                for j in jobs
+            ]
+            chosen = selected_dir if selected_dir and any(j["job_dir"] == selected_dir for j in jobs) else (jobs[0]["job_dir"] if jobs else None)
+            chosen_item = next((j for j in jobs if j["job_dir"] == chosen), None)
+            zip_p = chosen_item["final_zip_path"] if chosen_item else None
+            man_p = chosen_item["manifest_path"] if chosen_item else None
+            log_t = (
+                _read_log_tail(Path(chosen_item["log_path"]))
+                if chosen_item and chosen_item["log_path"]
+                else "Select a job to inspect logs."
             )
-            sys_info = detect_system_capabilities(
-                workspace_dir=cur_settings.workspace_dir,
-                registry=reg,
-                hub_cache_dir=paths.model_cache_dir,
-            )
-            records = refresh_model_cache_records(
-                state_path=paths.model_state_path,
-                model_cache_dir=paths.model_cache_dir,
-                system=sys_info,
-                registry=reg,
-            )
-            caps = evaluate_all_profiles(sys_info, registry=reg)
-            mode_profiles = reg.list_profiles(mode=mode)
-            target_id = profile_id if profile_id in {p.id for p in mode_profiles} else mode_profiles[0].id
             return (
-                sys_info,
-                caps,
-                records,
-                _system_summary_md(sys_info, paths),
-                _capability_rows(caps, records),
-                gr.update(choices=_format_profile_choices(mode_profiles, caps, records), value=target_id),
-                _render_capability_card_html(reg.get(target_id), caps[target_id], mode_profiles, caps, records),
+                _render_job_cards_html(jobs),
+                gr.update(choices=choices, value=chosen),
+                gr.update(value=zip_p, visible=bool(zip_p)),
+                gr.update(value=man_p, visible=bool(man_p)),
+                log_t,
             )
 
-        refresh_sys_btn.click(
-            fn=_refresh_system_check,
-            inputs=[settings_state, mode_dd, profile_dd],
+        refresh_jobs_btn.click(
+            fn=_refresh_jobs_ui,
+            inputs=[settings_state, job_selector_dd],
             outputs=[
-                system_state,
-                caps_state,
-                model_records_state,
-                system_md,
-                capability_df,
-                profile_dd,
-                capability_html,
+                jobs_cards_html,
+                job_selector_dd,
+                hist_download_zip,
+                hist_view_manifest,
+                hist_log_tb,
             ],
         )
 
-        def _run_dry_run_ui(
-            target_profile_id: str,
-            allow_dl: bool,
-            cur_settings_dict: dict[str, Any],
-            sys_info: SystemCapabilities,
-            caps: dict[str, CapabilityResult],
-            records: dict[str, ModelCacheRecord],
-        ):
-            cur_settings = AppSettings.from_dict(cur_settings_dict)
-            paths = resolve_storage_paths(
-                data_root=cur_settings.data_root,
-                model_cache_dir=cur_settings.model_cache_dir,
-            )
-            prof = reg.get(target_profile_id)
-            dr = run_profile_dry_run(
-                prof,
-                sys_info,
-                allow_download=allow_dl,
-                cache_dir=paths.model_cache_dir,
-            )
-            updated_caps = dict(caps)
-            updated_caps[target_profile_id] = evaluate_profile_capability(prof, sys_info, dry_run=dr)
-            updated_records = dict(records)
-            if dr.passed:
-                updated_records[target_profile_id] = validate_downloaded_profile(
-                    prof,
-                    sys_info,
-                    updated_caps[target_profile_id],
-                    model_cache_dir=paths.model_cache_dir,
-                    state_path=paths.model_state_path,
-                )
-            msg = (
-                f"Dry-run for {target_profile_id}: passed={dr.passed}, skipped={dr.skipped}, "
-                f"device={dr.device}, dtype={dr.dtype}, peak_vram={dr.peak_vram_gb} GB, "
-                f"time={dr.duration_s}s\nReason: {dr.reason}"
-            )
-            return updated_caps, updated_records, msg, _capability_rows(updated_caps, updated_records)
-
-        run_dry_run_btn.click(
-            fn=_run_dry_run_ui,
-            inputs=[
-                dry_run_profile_dd,
-                dry_run_download_cb,
-                settings_state,
-                system_state,
-                caps_state,
-                model_records_state,
+        job_selector_dd.change(
+            fn=lambda jd, s: _refresh_jobs_ui(s, jd),
+            inputs=[job_selector_dd, settings_state],
+            outputs=[
+                jobs_cards_html,
+                job_selector_dd,
+                hist_download_zip,
+                hist_view_manifest,
+                hist_log_tb,
             ],
-            outputs=[caps_state, model_records_state, dry_run_tb, capability_df],
         )
 
-        # ---- Job History Tab ----
-        def _refresh_jobs(cur_settings_dict: dict[str, Any]):
-            return _job_history_rows(AppSettings.from_dict(cur_settings_dict))
-
-        refresh_jobs_btn.click(fn=_refresh_jobs, inputs=[settings_state], outputs=[jobs_df])
-
-        def _on_select_job_row(evt: gr.SelectData, rows):
-            try:
-                row_idx = evt.index[0] if isinstance(evt.index, (list, tuple)) else evt.index
-                if hasattr(rows, "iloc"):
-                    return str(rows.iloc[row_idx, -1])
-                return str(rows[row_idx][-1])
-            except Exception:
-                return ""
-
-        jobs_df.select(fn=_on_select_job_row, inputs=[jobs_df], outputs=[selected_job_dir_tb])
-
-        def _hist_resume(
-            job_dir_str: str,
+        def _jobs_resume_action(
+            job_dir_str: str | None,
             retry_only: bool,
             cur_settings_dict: dict[str, Any],
-            sys_info: SystemCapabilities,
-            caps: dict[str, CapabilityResult],
+            ov: StartupOverview,
         ):
             if not job_dir_str:
-                return "Select or paste a job directory first.", gr.update(), gr.update()
+                return "Select a job first.", gr.update()
             try:
                 cur_settings = AppSettings.from_dict(cur_settings_dict)
                 mgr = JobManager(settings=cur_settings, registry=reg)
@@ -1840,105 +1786,117 @@ def build_app(
 
                 jdir = Path(job_dir_str).expanduser().resolve()
                 cfg = load_job_config(jdir / "job_config.yaml", registry=reg)
-                cap = caps[cfg.profile]
+                cap = ov.capabilities[cfg.profile]
                 if cap.is_blocked:
-                    return f"Profile '{cfg.profile}' is blocked on current hardware: {cap.reason}", gr.update(), gr.update()
+                    return f"Model cannot run on current hardware: {cap.reason}", gr.update()
                 coordinator.start_background(
                     manager=mgr,
                     job_dir=jdir,
-                    system=sys_info,
+                    system=ov.system,
                     capability=cap,
                     retry_failed_only=retry_only,
                 )
-                return (
-                    f"Started background resume for {jdir.name}. Switch to 'Create dataset' or refresh shortly.",
-                    str(jdir),
-                    gr.update(),
-                )
+                return f"Resumed {jdir.name} in background.", str(jdir)
             except LaunderLabError as exc:
-                return exc.user_message, gr.update(), gr.update()
+                return exc.user_message, gr.update()
 
         hist_resume_btn.click(
-            fn=lambda jd, s, si, c: _hist_resume(jd, False, s, si, c),
-            inputs=[selected_job_dir_tb, settings_state, system_state, caps_state],
-            outputs=[hist_status_tb, current_job_dir_state, hist_download_zip],
+            fn=lambda jd, s, ov: _jobs_resume_action(jd, False, s, ov),
+            inputs=[job_selector_dd, settings_state, overview_state],
+            outputs=[hist_status_tb, current_job_dir_state],
         )
         hist_retry_btn.click(
-            fn=lambda jd, s, si, c: _hist_resume(jd, True, s, si, c),
-            inputs=[selected_job_dir_tb, settings_state, system_state, caps_state],
-            outputs=[hist_status_tb, current_job_dir_state, hist_download_zip],
+            fn=lambda jd, s, ov: _jobs_resume_action(jd, True, s, ov),
+            inputs=[job_selector_dd, settings_state, overview_state],
+            outputs=[hist_status_tb, current_job_dir_state],
+        )
+        hist_open_folder_btn.click(
+            fn=lambda jd: open_local_folder(jd) if jd else "Select a job first.",
+            inputs=[job_selector_dd],
+            outputs=[hist_status_tb],
         )
 
-        def _hist_package(job_dir_str: str, cur_settings_dict: dict[str, Any]):
+        def _jobs_package_action(job_dir_str: str | None, cur_settings_dict: dict[str, Any]):
             if not job_dir_str:
-                return "Select or paste a job directory first.", gr.update(visible=False), gr.update(visible=False)
+                return "Select a job first.", gr.update(), gr.update()
             try:
                 cur_settings = AppSettings.from_dict(cur_settings_dict)
                 mgr = JobManager(settings=cur_settings, registry=reg)
                 jdir = Path(job_dir_str).expanduser().resolve()
                 pkg = mgr.package_job(jdir)
-                m_path = jdir / "manifest.csv"
+                man = jdir / "manifest.csv"
                 return (
-                    f"Packaged verified output ZIP: {pkg.zip_path} ({pkg.image_count} images).",
+                    f"Packaged output ZIP ({pkg.image_count} images).",
                     gr.update(value=str(pkg.zip_path), visible=True),
-                    gr.update(value=str(m_path), visible=m_path.is_file()),
+                    gr.update(value=str(man), visible=man.is_file()),
                 )
             except LaunderLabError as exc:
-                return exc.user_message, gr.update(visible=False), gr.update(visible=False)
+                return exc.user_message, gr.update(), gr.update()
 
         hist_package_btn.click(
-            fn=_hist_package,
-            inputs=[selected_job_dir_tb, settings_state],
-            outputs=[hist_status_tb, hist_download_zip, hist_download_manifest],
+            fn=_jobs_package_action,
+            inputs=[job_selector_dd, settings_state],
+            outputs=[hist_status_tb, hist_download_zip, hist_view_manifest],
         )
 
-        def _hist_recover_lock(job_dir_str: str, cur_settings_dict: dict[str, Any]):
+        def _jobs_delete_action(job_dir_str: str | None, cur_settings_dict: dict[str, Any]):
             if not job_dir_str:
-                return "Select a job directory first.", gr.update()
-            cur_settings = AppSettings.from_dict(cur_settings_dict)
-            mgr = JobManager(settings=cur_settings, registry=reg)
-            try:
-                recovered = mgr.recover_job_lock(Path(job_dir_str))
-                msg = "Recovered stale lock." if recovered else "No lock file present."
-                return msg, _job_history_rows(cur_settings)
-            except LaunderLabError as exc:
-                return exc.user_message, gr.update()
-
-        hist_recover_lock_btn.click(
-            fn=_hist_recover_lock,
-            inputs=[selected_job_dir_tb, settings_state],
-            outputs=[hist_status_tb, jobs_df],
-        )
-
-        def _hist_delete_job(job_dir_str: str, cur_settings_dict: dict[str, Any]):
-            if not job_dir_str:
-                return "Select a job directory first.", gr.update()
+                return "Select a job first.", gr.update(), gr.update(), gr.update(), gr.update(), gr.update()
             cur_settings = AppSettings.from_dict(cur_settings_dict)
             mgr = JobManager(settings=cur_settings, registry=reg)
             try:
                 mgr.delete_job(Path(job_dir_str))
-                return f"Deleted job directory {job_dir_str}.", _job_history_rows(cur_settings)
+                msg = f"Deleted job {Path(job_dir_str).name}."
             except LaunderLabError as exc:
-                return exc.user_message, gr.update()
+                msg = exc.user_message
+            ref = _refresh_jobs_ui(cur_settings_dict, None)
+            return msg, *ref
 
         hist_delete_btn.click(
-            fn=_hist_delete_job,
-            inputs=[selected_job_dir_tb, settings_state],
-            outputs=[hist_status_tb, jobs_df],
+            fn=_jobs_delete_action,
+            inputs=[job_selector_dd, settings_state],
+            outputs=[
+                hist_status_tb,
+                jobs_cards_html,
+                job_selector_dd,
+                hist_download_zip,
+                hist_view_manifest,
+                hist_log_tb,
+            ],
         )
 
-        # ---- Settings & Reset Tab ----
-        def _save_settings_ui(
+        def _jobs_recover_lock(job_dir_str: str | None, cur_settings_dict: dict[str, Any]):
+            if not job_dir_str:
+                return "Select a job first.", gr.update()
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            mgr = JobManager(settings=cur_settings, registry=reg)
+            try:
+                ok = mgr.recover_job_lock(Path(job_dir_str))
+                msg = "Recovered stale lock." if ok else "No lock present."
+            except LaunderLabError as exc:
+                msg = exc.user_message
+            ref = _refresh_jobs_ui(cur_settings_dict, job_dir_str)
+            return msg, ref[0]
+
+        hist_recover_lock_btn.click(
+            fn=_jobs_recover_lock,
+            inputs=[job_selector_dd, settings_state],
+            outputs=[hist_status_tb, jobs_cards_html],
+        )
+
+        # ---- Settings tab handlers ----
+        def _save_settings(
             data_root_str: str,
             cache_dir_str: str,
-            ws_dir: str,
+            retention: float,
             max_zip: float,
             max_ext: float,
             max_px: float,
-            retention: float,
-            port: float,
-            allow_risky: bool,
+            cur_settings_dict: dict[str, Any],
+            mode: str,
+            profile_id: str,
         ):
+            cur = AppSettings.from_dict(cur_settings_dict)
             paths = resolve_storage_paths(
                 data_root=data_root_str or None,
                 model_cache_dir=cache_dir_str or None,
@@ -1946,50 +1904,156 @@ def build_app(
             updated = AppSettings(
                 data_root=str(paths.data_root),
                 model_cache_dir=str(paths.model_cache_dir),
-                workspace_dir=ws_dir or str(paths.jobs_dir),
+                workspace_dir=str(paths.jobs_dir),
                 max_archive_size_mb=int(max_zip),
                 max_extracted_size_mb=int(max_ext),
                 max_image_pixels=int(max_px),
                 temp_retention_hours=int(retention),
+                allow_risky_overrides=cur.allow_risky_overrides,
                 default_host="127.0.0.1",
-                default_port=int(port),
-                allow_risky_overrides=bool(allow_risky),
+                default_port=cur.default_port,
+                export_diagnostic_diff=cur.export_diagnostic_diff,
             )
-            saved_path = save_app_settings(updated)
-            return updated.to_dict(), f"Saved settings to {saved_path}"
+            saved_p = save_app_settings(updated)
+            updated_dict = updated.to_dict()
+            refreshed = _refresh_overview_bundle(updated_dict, mode, profile_id)
+            return updated_dict, f"Settings saved to {saved_p}.", *refreshed
 
         save_settings_btn.click(
-            fn=_save_settings_ui,
+            fn=_save_settings,
             inputs=[
                 set_data_root_tb,
                 set_cache_dir_tb,
-                set_workspace_tb,
+                set_retention_num,
                 set_max_zip_num,
                 set_max_ext_num,
                 set_max_px_num,
-                set_retention_num,
-                set_port_num,
-                set_risky_cb,
+                settings_state,
+                mode_radio,
+                profile_dd,
             ],
-            outputs=[settings_state, settings_status_tb],
+            outputs=[settings_state, settings_status_tb, *_overview_outputs],
         )
 
-        def _clean_tmp_ui(cur_settings_dict: dict[str, Any]):
+        open_data_folder_btn.click(
+            fn=lambda dr: open_local_folder(dr),
+            inputs=[set_data_root_tb],
+            outputs=[settings_status_tb],
+        )
+
+        def _settings_validate_models(
+            cur_settings_dict: dict[str, Any],
+            mode: str,
+            profile_id: str,
+        ):
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            ov = run_startup_checks(settings=cur_settings, registry=reg)
+            res = validate_all_cached_models(ov, registry=reg)
+            validated = [pid for pid, r in res.items() if r.runtime_validated]
+            refreshed = _refresh_overview_bundle(cur_settings_dict, mode, profile_id)
+            msg = (
+                f"Validated {len(validated)} cached model(s): {', '.join(validated)}"
+                if validated
+                else "No cached models passed validation yet. Download models first."
+            )
+            return msg, *refreshed
+
+        settings_validate_models_btn.click(
+            fn=_settings_validate_models,
+            inputs=[settings_state, mode_radio, profile_dd],
+            outputs=[models_action_tb, *_overview_outputs],
+        )
+
+        def _settings_download_models(
+            bundle_choice: str,
+            custom_ids: list[str],
+            accepted: bool,
+            cur_settings_dict: dict[str, Any],
+            mode: str,
+            profile_id: str,
+        ):
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            if bundle_choice == "custom" and not custom_ids:
+                return "Select one or more models to download.", *_refresh_overview_bundle(cur_settings_dict, mode, profile_id)
+            try:
+                res = install_recommended_models(
+                    bundle_choice=bundle_choice,
+                    custom_profiles=custom_ids,
+                    accept_licenses=accepted,
+                    run_downloads=True,
+                    run_validation=True,
+                    data_root=cur_settings.data_root,
+                    model_cache_dir=cur_settings.model_cache_dir,
+                    registry=reg,
+                )
+                msg = (
+                    f"Finished ({len(res.setup_state.validated_profiles)} validated)."
+                    if not res.errors
+                    else f"Completed with warnings: {res.errors}"
+                )
+            except LaunderLabError as exc:
+                msg = exc.user_message
+            return msg, *_refresh_overview_bundle(cur_settings_dict, mode, profile_id)
+
+        settings_download_rec_btn.click(
+            fn=lambda s, m, p: _settings_download_models("recommended", [], True, s, m, p),
+            inputs=[settings_state, mode_radio, profile_dd],
+            outputs=[models_action_tb, *_overview_outputs],
+        )
+        dl_extra_btn.click(
+            fn=lambda c, lic, s, m, p: _settings_download_models("custom", c, lic, s, m, p),
+            inputs=[dl_extra_cbg, dl_extra_license_cb, settings_state, mode_radio, profile_dd],
+            outputs=[models_action_tb, *_overview_outputs],
+        )
+
+        def _settings_remove_model(
+            target_pid: str,
+            cur_settings_dict: dict[str, Any],
+            mode: str,
+            profile_id: str,
+        ):
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            paths = resolve_storage_paths(
+                data_root=cur_settings.data_root,
+                model_cache_dir=cur_settings.model_cache_dir,
+            )
+            try:
+                _removed, msg = delete_cached_model(
+                    reg.get(target_pid),
+                    model_cache_dir=paths.model_cache_dir,
+                    state_path=paths.model_state_path,
+                    models_dir=paths.models_dir,
+                )
+            except LaunderLabError as exc:
+                msg = exc.user_message
+            return msg, *_refresh_overview_bundle(cur_settings_dict, mode, profile_id)
+
+        rm_model_btn.click(
+            fn=_settings_remove_model,
+            inputs=[rm_model_dd, settings_state, mode_radio, profile_dd],
+            outputs=[models_action_tb, *_overview_outputs],
+        )
+
+        run_hw_check_btn.click(
+            fn=lambda s, m, p: _refresh_overview_bundle(s, m, p),
+            inputs=[settings_state, mode_radio, profile_dd],
+            outputs=_overview_outputs,
+        )
+
+        def _clear_tmp(cur_settings_dict: dict[str, Any]):
             cur_settings = AppSettings.from_dict(cur_settings_dict)
             paths = resolve_storage_paths(
                 data_root=cur_settings.data_root,
                 model_cache_dir=cur_settings.model_cache_dir,
             )
             count = cleanup_tmp_dir(paths, retention_hours=cur_settings.temp_retention_hours)
-            return f"Cleaned {count} expired temporary item(s) under {paths.tmp_dir}."
+            return f"Cleared {count} temporary item(s)."
 
-        clean_tmp_btn.click(
-            fn=_clean_tmp_ui,
-            inputs=[settings_state],
-            outputs=[settings_status_tb],
+        clear_tmp_btn.click(
+            fn=_clear_tmp, inputs=[settings_state], outputs=[danger_status_tb]
         )
 
-        def _reset_app_ui(
+        def _reset_data(
             confirm_text: str,
             keep_models: bool,
             cur_settings_dict: dict[str, Any],
@@ -2007,40 +2071,36 @@ def build_app(
                     confirmation_text=confirm_text,
                     delete_models=not keep_models,
                 )
-                msg = (
-                    f"Application data reset complete ({res['deleted_count']} item(s) removed; "
-                    f"deleted_models={res['deleted_models']})."
-                )
+                msg = f"Application data reset ({res['deleted_count']} path(s) removed)."
             except LaunderLabError as exc:
                 msg = exc.user_message
-            refreshed = _refresh_all_views(
-                str(paths.data_root), str(paths.model_cache_dir), mode, profile_id
-            )
-            return (*refreshed, "", msg, _job_history_rows(cur_settings))
+            refreshed = _refresh_overview_bundle(cur_settings_dict, mode, profile_id)
+            jobs_ref = _refresh_jobs_ui(cur_settings_dict, None)
+            return "", msg, *refreshed, *jobs_ref
 
         reset_app_btn.click(
-            fn=_reset_app_ui,
-            inputs=[reset_confirm_tb, reset_keep_models_cb, settings_state, mode_dd, profile_dd],
-            outputs=[
-                system_state,
-                caps_state,
-                model_records_state,
-                startup_banner_md,
-                setup_summary_md,
-                setup_readiness_df,
-                setup_custom_cbg,
-                system_md,
-                capability_df,
-                profile_dd,
-                capability_html,
+            fn=_reset_data,
+            inputs=[
                 reset_confirm_tb,
-                reset_status_tb,
-                jobs_df,
+                reset_keep_models_cb,
+                settings_state,
+                mode_radio,
+                profile_dd,
+            ],
+            outputs=[
+                reset_confirm_tb,
+                danger_status_tb,
+                *_overview_outputs,
+                jobs_cards_html,
+                job_selector_dd,
+                hist_download_zip,
+                hist_view_manifest,
+                hist_log_tb,
             ],
         )
 
-        # Keep main_tabs referenced cleanly
-        _ = main_tabs
+        # Keep table builder reference accessible cleanly
+        _ = build_model_readiness_table
 
     assert isinstance(demo, gr.Blocks)
     return demo
@@ -2052,7 +2112,7 @@ def launch_app(
     server_port: int = 7860,
     prevent_thread_lock: bool = False,
 ) -> tuple[Any, str, str]:
-    """Launch the Gradio app locally (127.0.0.1 by default, share=False)."""
+    """Launch the local Gradio interface (127.0.0.1 by default, share=False)."""
     settings = load_app_settings()
     paths = resolve_storage_paths(
         data_root=settings.data_root,
@@ -2067,5 +2127,6 @@ def launch_app(
         share=False,
         prevent_thread_lock=prevent_thread_lock,
         allowed_paths=[ws_path, str(paths.data_root), str(Path.cwd())],
+        theme=UI_THEME,
         css=CUSTOM_CSS,
     )
