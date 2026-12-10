@@ -540,6 +540,11 @@ def test_cli_process_resume_package_and_gradio_build(
     v_out = json.loads(capsys.readouterr().out)
     assert v_out["image_count"] == 5
 
+    # Positional verify-zip path syntax
+    assert cli_main(["verify-zip", str(custom_zip), "--json"]) == 0
+    v_pos = json.loads(capsys.readouterr().out)
+    assert v_pos["verified"] is True
+
     # Verify shared startup service and 4-tab Gradio UI build cleanly
     from launderlab.config import load_app_settings
     from launderlab.startup_service import list_jobs_rich, run_startup_checks
@@ -561,3 +566,139 @@ def test_cli_process_resume_package_and_gradio_build(
         if getattr(comp, "__class__", None).__name__ == "Tab"
     ]
     assert tab_labels == ["Home", "Create dataset", "Jobs", "Settings"]
+
+
+def test_crash_resume_with_stale_lock_and_edge_case_zip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify abrupt crash recovery (running state + dead PID lock) and ZIP edge cases."""
+    import socket
+
+    from launderlab.jobs.checkpoint import load_progress, save_progress_atomic
+
+    monkeypatch.setenv("LAUNDERLAB_DATA_ROOT", str(tmp_path / "data_root"))
+    monkeypatch.setenv("LAUNDERLAB_CONFIG_DIR", str(tmp_path / "cfg_dir"))
+
+    reg = load_model_registry()
+    cpu_sys = _make_cpu_system(tmp_path)
+    zpath = tmp_path / "edge_cases.zip"
+    src_dir = tmp_path / "edge_src"
+    src_dir.mkdir()
+
+    # Diverse dataset: nested dirs, duplicate basenames, spaces, unicode, alpha, grayscale, EXIF, corrupt, txt
+    p1 = src_dir / "dup1.png"
+    _make_sample_image(128, 128, (100, 150, 200)).save(p1)
+    p2 = src_dir / "dup2.png"
+    _make_sample_image(128, 128, (50, 90, 140)).save(p2)
+    p_alpha = src_dir / "alpha.png"
+    Image.new("RGBA", (96, 88), (200, 100, 50, 128)).save(p_alpha)
+    p_gray = src_dir / "gray.png"
+    Image.new("L", (80, 96), 140).save(p_gray)
+    p_exif = src_dir / "exif.jpg"
+    im_ex = _make_sample_image(100, 80, (20, 180, 90))
+    ex = im_ex.getexif()
+    ex[274] = 6
+    im_ex.save(p_exif, exif=ex)
+
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.write(p1, arcname="folder one/photo.png")
+        zf.write(p2, arcname="folder two/photo.png")
+        zf.write(p_alpha, arcname="alpha images/with spaces 01.png")
+        zf.write(p_gray, arcname="unicode/café_テスト_02.png")
+        zf.write(p_exif, arcname="exif/rotated.jpg")
+        zf.writestr("notes/readme.txt", b"unsupported text file")
+        zf.writestr("bad/corrupt.jpg", b"\xff\xd8\xff\xe0broken")
+
+    settings = AppSettings(
+        data_root=str(tmp_path / "data_root"),
+        workspace_dir=str(tmp_path / "data_root" / "jobs"),
+    )
+    mgr = JobManager(settings=settings, registry=reg)
+    job_dir = tmp_path / "data_root" / "jobs" / "job_crash_test"
+    cfg = JobConfig(
+        input_zip=str(zpath),
+        output_dir=str(job_dir),
+        profile="sd15_vae",
+        mode="vae_encode_decode",
+        strength=0.0,
+        dtype="float32",
+        device="cpu",
+    )
+    mgr.create_job(cfg, job_dir=job_dir)
+    report, _ = mgr.validate_job(job_dir, system=cpu_sys)
+    assert report.supported_count == 5
+    assert report.skipped_count == 1
+    assert report.corrupted_count == 1
+
+    # Simulate cancelling after 2 images, then overwrite state to 'running' + stale dead PID .lock
+    ctrl = JobControl()
+    base_runner = VaeRunner(
+        reg.get("sd15_vae"), device="cpu", dtype="float32", vae=FakeAutoencoderKL()
+    )
+    calls = 0
+
+    class CrashSimRunner:
+        def load(self) -> None:
+            base_runner.load()
+
+        def unload(self) -> None:
+            base_runner.unload()
+
+        def run_image(self, image, **kwargs):
+            nonlocal calls
+            calls += 1
+            res = base_runner.run_image(image, **kwargs)
+            if calls == 2:
+                ctrl.request_cancel()
+            return res
+
+    mgr.run_job(job_dir, system=cpu_sys, control=ctrl, runner_override=CrashSimRunner())
+    prog = load_progress(job_dir / "progress.json")
+    prog.state = "running"  # Simulate abrupt crash before clean state transition
+    save_progress_atomic(prog, job_dir / "progress.json")
+    (job_dir / ".lock").write_text(
+        json.dumps(
+            {
+                "resource": f"job:{prog.job_id}",
+                "pid": 99999999,
+                "hostname": socket.gethostname(),
+                "created_at": "2020-01-01T00:00:00+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # New JobManager (fresh process simulation) resumes seamlessly without duplicate work!
+    mgr2 = JobManager(settings=settings, registry=reg)
+    resumed_calls = 0
+    resume_runner = VaeRunner(
+        reg.get("sd15_vae"), device="cpu", dtype="float32", vae=FakeAutoencoderKL()
+    )
+
+    class CountingResumeRunner:
+        def load(self) -> None:
+            resume_runner.load()
+
+        def unload(self) -> None:
+            resume_runner.unload()
+
+        def run_image(self, image, **kwargs):
+            nonlocal resumed_calls
+            resumed_calls += 1
+            return resume_runner.run_image(image, **kwargs)
+
+    prog_done, pkg = mgr2.run_job(job_dir, system=cpu_sys, runner_override=CountingResumeRunner())
+    assert prog_done.state == "completed"
+    assert prog_done.completed_count == 5
+    assert prog_done.resumed_skipped_count == 2
+    assert resumed_calls == 3
+    assert pkg is not None and verify_output_zip(pkg.zip_path).verified
+
+    manifest = load_manifest_jsonl(job_dir / "manifest.jsonl")
+    rel_paths = {m.original_relative_path for m in manifest}
+    assert "folder one/photo.png" in rel_paths
+    assert "folder two/photo.png" in rel_paths
+    assert "unicode/café_テスト_02.png" in rel_paths
+    assert "alpha images/with spaces 01.png" in rel_paths
+    exif_rec = next(m for m in manifest if m.original_relative_path == "exif/rotated.jpg")
+    assert (exif_rec.input_width, exif_rec.input_height) == (80, 100)

@@ -47,7 +47,9 @@ pip install -e ".[dev]"
 Verify environment & persistent paths:
 
 ```bash
-python -m launderlab doctor
+./start.sh --help
+# Or for Windows PowerShell after activating .venv:
+.\.venv\Scripts\python.exe -m launderlab ui
 ```
 
 ---

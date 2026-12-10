@@ -10,7 +10,10 @@ Start the local browser interface (`http://127.0.0.1:7860`):
 
 ```bash
 ./start.sh
-# or
+# Supported launcher flags:
+./start.sh --no-browser
+./start.sh --port 7861
+# Or run directly from the activated virtual environment:
 python -m launderlab ui
 ```
 
@@ -75,7 +78,7 @@ python -m launderlab process \
 python -m launderlab resume --job ~/.local/share/launderlab/jobs/job_s0_sd15
 python -m launderlab resume --job ~/.local/share/launderlab/jobs/job_s0_sd15 --retry-failed
 python -m launderlab package --job ~/.local/share/launderlab/jobs/job_s0_sd15
-python -m launderlab verify-zip --zip ~/.local/share/launderlab/jobs/job_s0_sd15/laundered_dataset.zip
+python -m launderlab verify-zip ~/.local/share/launderlab/jobs/job_s0_sd15/laundered_dataset.zip
 
 # Explicit destructive reset
 python -m launderlab reset --confirm DELETE
