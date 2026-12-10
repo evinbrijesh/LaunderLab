@@ -1,55 +1,56 @@
-# Usage Guide (Setup Wizard, GUI & CLI)
+# Usage Guide (Graphical Mode & Advanced CLI)
 
-LaunderLab runs completely locally on `127.0.0.1` with analytics disabled and zero image uploads.
-
----
-
-## 1. First-Run Setup Flow
-
-When you launch LaunderLab (`python -m launderlab ui` or `python scripts/run_app.py`) for the first time:
-
-1. **System Scan & CUDA Test:** Inspects GPU, VRAM, RAM, CPU, disk space, PyTorch CUDA kernels, and executes a lightweight CUDA tensor test.
-2. **Compatible Profiles & Bundle Recommendation:**
-   - **Basic CPU (`cpu_basic`):** `sd15_vae` (CPU-only hosts)
-   - **Basic (`basic_4gb`, <= 4 GB VRAM):** `sd15_vae`, `sd15_img2img`
-   - **Standard (`standard_6gb`, 6 GB VRAM):** `sd15_vae`, `sd15_img2img`, `sd21_vae`
-   - **Research (`research_8gb`, >= 8 GB VRAM):** `sd15_vae`, `sd15_img2img`, `sd21_vae`, `sd21_img2img`, `sdxl_vae` (`sdxl_img2img` optional/experimental)
-3. **Consent & Selective Download:** Choose **Download recommended models**, **Customize selection**, or **Skip model download**. No weights download without explicit confirmation and licence acknowledgement.
-4. **Verification & Dry-Run:** Every downloaded profile is checked for required files, test-loaded locally, and verified with a single-image dry-run before marking it **Runtime-validated** in `setup.json`.
-
-On subsequent launches:
-- If hardware and selected models are unchanged, LaunderLab skips directly to **Create dataset**.
-- If hardware changed, LaunderLab prompts to revalidate affected profiles.
-- If interrupted/unfinished jobs exist in `jobs/`, LaunderLab highlights them with a banner so you can jump to **Job history** and resume.
+LaunderLab separates **Graphical mode** (for everyday research dataset creation) from **Advanced CLI usage** (for scripting, laboratory servers, and CI automation). Both call the exact same shared core services.
 
 ---
 
-## 2. Gradio Tabs
+## 1. Graphical Mode (Normal Users)
 
-1. **Setup & Models:** Re-scan hardware/cache, change persistent Data or Model Cache directories, download/validate bundles, or remove cached models.
-2. **Create dataset:** Upload ZIP, validate safely, review hardware & readiness status, select `vae_encode_decode` (`s = 0.00`) or `img2img` (`s > 0.00`), configure post-processing, monitor progress, inspect live Original / Laundered / Amplified Difference Map previews, and download `laundered_dataset.zip` and `manifest.csv`.
-3. **System check:** Inspect full host hardware telemetry and run on-demand dry-runs.
-4. **Job history:** View persistent jobs, lock status (`Unlocked`, `Active lock`, `Stale lock`), resume, retry failed items, package ZIPs, recover stale locks from crashed processes, or delete jobs.
-5. **Settings:** Configure persistent paths, upload/pixel limits, clean expired `tmp/` items, or perform an explicit destructive **Reset Application Data** (requires typing `DELETE`).
-6. **About:** Research semantics, `parent_id` family splitting rules, and local privacy guarantees.
-
----
-
-## 3. Command-Line Interface (CLI)
-
-Every subcommand supports `--json`.
+Start the local browser interface (`http://127.0.0.1:7860`):
 
 ```bash
-# Setup wizard via CLI
-python -m launderlab setup --bundle recommended --download --accept-licenses
-python -m launderlab setup --bundle skip
+./start.sh
+# or
+python -m launderlab ui
+```
 
-# Hardware, cache, and readiness inspection
+### Automatic Startup Checks
+
+On launch, LaunderLab quietly checks your hardware, CUDA availability, local model cache, and unfinished jobs without exposing raw CLI diagnostics:
+
+- **First launch:** Displays **Welcome to LaunderLab** with detected hardware, recommended models, and **Install recommended models** (plus optional customization or skipping downloads).
+- **Subsequent launches:** Displays **Welcome back** with ready model counts, unfinished jobs, and direct **Create dataset** / **Resume job** actions.
+
+### Navigation Sections
+
+1. **Home:** Compact status dashboard (`System status`, `GPU`, `VRAM`, `Models ready`, `Unfinished jobs`), three status cards (`Hardware`, `Models`, `Jobs`), and a collapsed **View technical details** panel.
+2. **Create dataset:** Six-step progressive workflow:
+   - **Step 1 — Select dataset:** Upload a ZIP archive; LaunderLab immediately scans image counts, unsupported files, corruption, and estimated size.
+   - **Step 2 — Select laundering method:** Choose **VAE encode–decode** (`s = 0.00`) or **Stable Diffusion img2img** (`s > 0`).
+   - **Step 3 — Select model:** Displays friendly model names with `✓ Ready`, `Restricted`, `Experimental`, `Not installed`, or `Blocked` badges (raw repository IDs and licences live under **Model identifiers & licences**).
+   - **Step 4 — Configure strength:** Locked to `0.00` for VAE mode, or preset buttons (`0.05`, `0.10`, `0.20`, `Custom`) for img2img.
+   - **Step 5 — Advanced options:** Collapsed accordion for inference steps, scheduler, seed policy, batch size, output format, padding/resize policy, device/offload overrides, and post-processing.
+   - **Step 6 — Review and run:** Clear summary card, confirmation checkbox, **Start processing**, live progress bar/speed/ETA, Original/Laundered/Diff previews, **Download ZIP** / **Download manifest**, and collapsed **View logs**.
+3. **Jobs:** Visual job cards for active, paused, completed, and failed jobs with **Resume job**, **Download ZIP**, **Open folder**, **View manifest**, **Retry failed**, **Package ZIP**, **Delete**, and collapsed **View logs & technical details**.
+4. **Settings:** Four organized groups — **Storage** (`Data directory`, `Model cache directory`, `Temporary-file retention`, **Open data folder**, **Save changes**), **Models** (**Validate models**, **Download recommended models**, **Manage downloaded models**), **Hardware** (**Run hardware check**, collapsed **View technical details**), and **Danger zone** (**Clear temporary files**, and **Reset application data** requiring exact `DELETE` confirmation).
+
+---
+
+## 2. Advanced CLI Usage (Researchers & Automation)
+
+Every CLI command shares the same core engine and accepts `--json` for machine-readable output.
+
+```bash
+# Hardware & cache diagnostics
 python -m launderlab doctor
 python -m launderlab doctor --dry-run --profile sd15_vae
 python -m launderlab list-models
 
-# Dataset validation and estimation
+# First-run setup automation
+python -m launderlab setup --bundle recommended --download --accept-licenses
+python -m launderlab setup --bundle skip
+
+# Dataset preflight & runtime estimation
 python -m launderlab validate --input data/real_images.zip
 python -m launderlab estimate --input data/real_images.zip --profile sd15_vae --strength 0
 
@@ -60,7 +61,7 @@ python -m launderlab process \
   --strength 0 \
   --output ~/.local/share/launderlab/jobs/job_s0_sd15
 
-# Empty-prompt img2img laundering
+# Empty-prompt img2img laundering (s > 0)
 python -m launderlab process \
   --input data/real_images.zip \
   --profile sd15_img2img \
@@ -76,6 +77,6 @@ python -m launderlab resume --job ~/.local/share/launderlab/jobs/job_s0_sd15 --r
 python -m launderlab package --job ~/.local/share/launderlab/jobs/job_s0_sd15
 python -m launderlab verify-zip --zip ~/.local/share/launderlab/jobs/job_s0_sd15/laundered_dataset.zip
 
-# Explicit destructive reset (requires exact DELETE)
+# Explicit destructive reset
 python -m launderlab reset --confirm DELETE
 ```

@@ -540,6 +540,24 @@ def test_cli_process_resume_package_and_gradio_build(
     v_out = json.loads(capsys.readouterr().out)
     assert v_out["image_count"] == 5
 
-    # Verify Gradio UI builds cleanly with all 5 tabs
+    # Verify shared startup service and 4-tab Gradio UI build cleanly
+    from launderlab.config import load_app_settings
+    from launderlab.startup_service import list_jobs_rich, run_startup_checks
+
+    ov = run_startup_checks(data_root=tmp_path / "data_root")
+    assert ov.system_status_label in {
+        "First-run setup",
+        "Ready",
+        "Limited mode (no models downloaded)",
+        "Models missing",
+        "Hardware changed — recheck recommended",
+    }
+    assert isinstance(list_jobs_rich(load_app_settings()), list)
     demo = build_app()
     assert demo is not None
+    tab_labels = [
+        comp.label
+        for comp in demo.blocks.values()
+        if getattr(comp, "__class__", None).__name__ == "Tab"
+    ]
+    assert tab_labels == ["Home", "Create dataset", "Jobs", "Settings"]

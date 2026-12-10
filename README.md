@@ -8,21 +8,11 @@
 
 ---
 
-## Key Capabilities
-
-- **First-run setup wizard & model manager:** Scans GPU, VRAM, RAM, disk, and PyTorch CUDA kernels, runs a lightweight CUDA check, recommends a hardware-appropriate bundle (`Basic`, `Standard`, or `Research`), downloads only user-confirmed models into persistent cache, verifies files, test-loads models, and records dry-run validation (`setup.json`).
-- **Persistent local workspace:** Stores models, jobs, checkpoints (`progress.json`, `state.json`), outputs, logs, and `setup.json` outside `.venv` (`~/.local/share/launderlab` on Linux, `%LOCALAPPDATA%\LaunderLab` on Windows, `~/Library/Application Support/LaunderLab` on macOS) so closing or restarting preserves everything.
-- **Concurrent-safe locks:** Job `.lock` and download `.download.lock` files protect active workflows from simultaneous process corruption while supporting explicit stale-lock recovery.
-- **Exact `s = 0` vs `s > 0` semantics:**
-  1. `laundered_s0` (`s = 0.00`, `vae_encode_decode`): Runs strictly `image -> VAE encoder -> latent mean -> VAE decoder -> output` under `torch.inference_mode()`. No text encoder, U-Net, scheduler, or prompt is invoked.
-  2. `laundered_low` (`0.01–0.10`), `laundered_medium` (`0.11–0.20`), `edited_stress` (`0.21–0.50`), `high_strength` (`> 0.50`): Empty-prompt (`""`) Diffusers `img2img` pipeline with explicit steps, scheduler, and deterministic/derived seed.
-- **Family lineage (`parent_id`):** Every source image receives a stable `parent_id` (`fam_<sha256[:16]>`) shared by all derived variants so downstream detector training can split strictly by parent family without leakage.
-
----
-
-## Quick Setup (Virtual Environment)
+## Quick Start (Graphical Mode — Recommended)
 
 Requires **Python 3.11 or 3.12**. Do not install dependencies globally.
+
+### 1. First-Time Environment Setup
 
 ```bash
 uv venv .venv --python 3.12
@@ -30,58 +20,56 @@ source .venv/bin/activate
 uv pip install -e ".[dev]"
 ```
 
-> **PyTorch & CUDA note:** The exact PyTorch wheel depends on your GPU architecture and NVIDIA driver / CUDA version. See [docs/installation.md](docs/installation.md) before installing.
+> **PyTorch & CUDA note:** The exact PyTorch wheel depends on your GPU architecture and NVIDIA driver / CUDA version. See [docs/installation.md](docs/installation.md) for CUDA and CPU-only setup details.
 
----
-
-## First Run & Launch
-
-1. Inspect hardware, persistent paths, and recommended bundle:
-   ```bash
-   python -m launderlab doctor
-   ```
-2. Run the CLI setup wizard (or skip straight to UI wizard):
-   ```bash
-   # Preview bundle / skip automatic download
-   python -m launderlab setup --bundle skip
-
-   # Or download & dry-run validate the recommended bundle after accepting licences
-   python -m launderlab setup --bundle recommended --download --accept-licenses
-   ```
-3. Launch the local Gradio interface (binds strictly to `127.0.0.1:7860`):
-   ```bash
-   python -m launderlab ui
-   # or
-   python scripts/run_app.py
-   ```
-
-Open `http://127.0.0.1:7860` in your browser. On first run, the **Setup & Models** tab opens automatically; on subsequent launches with unchanged hardware, LaunderLab opens directly to **Create dataset**.
-
----
-
-## CLI Workflow Example
+### 2. Launch LaunderLab
 
 ```bash
-# Validate an input ZIP without running inference
-python -m launderlab validate --input data/real_images.zip
-
-# Run exact s = 0 VAE laundering
-python -m launderlab process \
-  --input data/real_images.zip \
-  --profile sd15_vae \
-  --strength 0 \
-  --output ~/.local/share/launderlab/jobs/job_001
-
-# Resume if interrupted or cancelled
-python -m launderlab resume --job ~/.local/share/launderlab/jobs/job_001
+./start.sh
+# or directly after activating .venv:
+python -m launderlab ui
 ```
+
+Open `http://127.0.0.1:7860` in your browser. The UI automatically checks your hardware, model cache, and unfinished jobs, guides first-run model setup on **Home**, and walks you step-by-step through dataset creation across four clean sections: **Home**, **Create dataset**, **Jobs**, and **Settings**.
+
+---
+
+## Research Semantics
+
+1. **`laundered_s0` (`s = 0.00`, VAE encode–decode):** Runs strictly `image -> VAE encoder -> latent mean -> VAE decoder -> output` under `torch.inference_mode()`. No text encoder, U-Net, scheduler, or prompt is invoked.
+2. **`laundered_low` (`0.01–0.10`), `laundered_medium` (`0.11–0.20`), `edited_stress` (`0.21–0.50`), `high_strength` (`> 0.50`):** Empty-prompt (`""`) Diffusers `img2img` pipeline with explicit steps, scheduler, and deterministic/derived seed. Higher strengths (`> 0.20`) modify image semantics and should be reported separately from clean laundering.
+3. **Family Lineage (`parent_id`):** Every source image receives a stable `parent_id` (`fam_<sha256[:16]>`) shared by all derived variants so downstream detector training can split strictly by parent family without data leakage.
+
+---
+
+## Persistent Workspace & Privacy
+
+- **Persistent storage:** Downloaded models, jobs, checkpoints (`progress.json`, `state.json`), outputs, logs, and `setup.json` are stored outside `.venv` (`~/.local/share/launderlab` on Linux, `%LOCALAPPDATA%\LaunderLab` on Windows, `~/Library/Application Support/LaunderLab` on macOS). Closing or restarting preserves all jobs and models.
+- **Local-only:** Gradio binds strictly to `127.0.0.1` with `share=False` and `analytics_enabled=False`. Zero telemetry is sent and no images leave your machine.
+
+---
+
+## Advanced CLI Usage
+
+Researchers and automation scripts can invoke the same shared backend directly via CLI:
+
+```bash
+python -m launderlab doctor
+python -m launderlab setup --bundle recommended --download --accept-licenses
+python -m launderlab validate --input data/real_images.zip
+python -m launderlab process --input data/real_images.zip --profile sd15_vae --strength 0 --output ~/.local/share/launderlab/jobs/job_001
+python -m launderlab resume --job ~/.local/share/launderlab/jobs/job_001
+python -m launderlab package --job ~/.local/share/launderlab/jobs/job_001
+```
+
+See [docs/usage.md](docs/usage.md) for the complete GUI walkthrough and full CLI reference.
 
 ---
 
 ## Documentation
 
 - Installation (CUDA & CPU fallback): [docs/installation.md](docs/installation.md)
-- GUI, Setup Wizard & CLI workflows: [docs/usage.md](docs/usage.md)
+- GUI & Advanced CLI usage: [docs/usage.md](docs/usage.md)
 - Manifest & lineage schema: [docs/manifest-schema.md](docs/manifest-schema.md)
 - Model profiles, bundles & hardware policy: [docs/model-profiles.md](docs/model-profiles.md)
 - Troubleshooting common errors: [docs/troubleshooting.md](docs/troubleshooting.md)
