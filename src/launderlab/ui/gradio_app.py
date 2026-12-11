@@ -65,19 +65,19 @@ CUSTOM_CSS = """
     --background-fill-primary: #ffffff !important;
     --background-fill-secondary: #f8fafc !important;
     --block-background-fill: #ffffff !important;
-    --block-border-color: #e4e4e7 !important;
+    --block-border-color: #d4d4d8 !important;
     --block-label-background-fill: #f4f4f5 !important;
     --block-label-text-color: #3f3f46 !important;
     --block-title-background-fill: transparent !important;
     --block-title-text-color: #18181b !important;
     --block-info-text-color: #52525b !important;
     --panel-background-fill: #ffffff !important;
-    --panel-border-color: #e4e4e7 !important;
+    --panel-border-color: #d4d4d8 !important;
     --input-background-fill: #ffffff !important;
     --input-background-fill-hover: #ffffff !important;
     --input-background-fill-focus: #ffffff !important;
-    --input-border-color: #d4d4d8 !important;
-    --border-color-primary: #e4e4e7 !important;
+    --input-border-color: #cbd5e1 !important;
+    --border-color-primary: #d4d4d8 !important;
     --border-color-accent: #93c5fd !important;
     --checkbox-background-color: #ffffff !important;
     --checkbox-label-background-fill: #ffffff !important;
@@ -85,7 +85,7 @@ CUSTOM_CSS = """
     --checkbox-label-text-color: #18181b !important;
     --button-secondary-background-fill: #ffffff !important;
     --button-secondary-background-fill-hover: #f4f4f5 !important;
-    --button-secondary-border-color: #d4d4d8 !important;
+    --button-secondary-border-color: #cbd5e1 !important;
     --button-secondary-text-color: #18181b !important;
     --accordion-text-color: #18181b !important;
     --table-text-color: #18181b !important;
@@ -93,6 +93,149 @@ CUSTOM_CSS = """
     --table-odd-background-fill: #f8fafc !important;
     --table-row-focus: #eff6ff !important;
     --color-accent-soft: #eff6ff !important;
+    --code-background-fill: #f1f5f9 !important;
+    --block-border-width: 1px !important;
+}
+html, body, gradio-app {
+    background: #f4f5f7 !important;
+    color: #18181b !important;
+    max-width: 100vw !important;
+    overflow-x: clip !important;
+}
+.gradio-container {
+    background: #f4f5f7 !important;
+    color: #18181b !important;
+    width: 100% !important;
+    max-width: 1220px !important;
+    margin: 0 auto !important;
+    padding: 14px 20px 32px 20px !important;
+    box-sizing: border-box !important;
+    overflow-x: clip !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Ubuntu, Arial, sans-serif !important;
+    font-variant-numeric: tabular-nums;
+}
+.gradio-container .contain,
+.gradio-container .tabs,
+.gradio-container .tab-wrapper,
+.gradio-container .tabitem,
+.gradio-container .row,
+.gradio-container .column {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+}
+.gradio-container [role="tablist"],
+.gradio-container .tab-nav {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    white-space: normal !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    overflow: visible !important;
+    gap: 4px 8px !important;
+}
+.gradio-container code,
+.gradio-container pre {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 4px !important;
+    padding: 1px 5px !important;
+    font-size: 0.9em !important;
+}
+.gradio-container pre {
+    padding: 10px 12px !important;
+    overflow-x: auto !important;
+}
+.gradio-container pre code {
+    border: none !important;
+    padding: 0 !important;
+}
+.gradio-container .prose,
+.gradio-container .md,
+.gradio-container .md p {
+    background: transparent !important;
+}
+.gradio-container .gr-accordion,
+.gradio-container .accordion {
+    border: 1px solid #d4d4d8 !important;
+    border-radius: 8px !important;
+    background: #f8fafc !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+}
+.gradio-container .gr-accordion > button.label-wrap,
+.gradio-container .accordion > button.label-wrap {
+    padding: 10px 14px !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+    background: transparent !important;
+}
+.gradio-container .gr-accordion > [data-testid="accordion-content"] {
+    padding: 4px 14px 14px 14px !important;
+    background: #ffffff !important;
+    border-top: 1px solid #e4e4e7 !important;
+    overflow-x: hidden !important;
+    box-sizing: border-box !important;
+}
+.gradio-container .gr-accordion .table-wrap,
+.gradio-container .accordion .table-wrap {
+    overflow-x: auto !important;
+    max-width: 100% !important;
+}
+.gradio-container h1,
+.gradio-container h2,
+.gradio-container h3,
+.gradio-container h4,
+.gradio-container p,
+.gradio-container span,
+.gradio-container label {
+    color: inherit;
+}
+.gradio-container button:not(:disabled),
+.gradio-container summary,
+.gradio-container select:not(:disabled),
+.gradio-container input[type="checkbox"]:not(:disabled),
+.gradio-container input[type="radio"]:not(:disabled),
+.gradio-container [role="tab"] {
+    cursor: pointer !important;
+}
+.gradio-container button:disabled,
+.gradio-container select:disabled,
+.gradio-container input:disabled {
+    cursor: not-allowed !important;
+}
+.gradio-container button:focus-visible,
+.gradio-container input:focus-visible,
+.gradio-container select:focus-visible,
+.gradio-container textarea:focus-visible,
+.gradio-container summary:focus-visible,
+.gradio-container [role="tab"]:focus-visible {
+    outline: 2px solid #1d4ed8 !important;
+    outline-offset: 2px !important;
+}
+.gradio-container button[role="tab"] {
+    color: #52525b !important;
+    font-weight: 600 !important;
+    min-height: 40px !important;
+}
+.gradio-container button[role="tab"][aria-selected="true"] {
+    color: #1d4ed8 !important;
+}
+.gradio-container button.primary,
+.gradio-container button.secondary,
+.gradio-container button.stop {
+    min-height: 40px !important;
+    border-radius: 8px !important;
+    font-weight: 600 !important;
+}
+.gradio-container .ll-primary-cta {
+    min-height: 44px !important;
+    font-size: 15px !important;
 }
 .gradio-container table.file-preview,
 .gradio-container .file-preview,
@@ -105,53 +248,147 @@ CUSTOM_CSS = """
 .gradio-container .file-preview td a {
     color: #1d4ed8 !important;
 }
-body {
-    background: #f4f5f7 !important;
-    color: #18181b !important;
-}
-.gradio-container {
-    background: #f4f5f7 !important;
-    color: #18181b !important;
-    max-width: 1280px !important;
-    margin: 0 auto !important;
-}
-.gradio-container h1,
-.gradio-container h2,
-.gradio-container h3,
-.gradio-container h4,
-.gradio-container p,
-.gradio-container span,
-.gradio-container label {
-    color: inherit;
-}
-.gradio-container button[role="tab"] {
-    color: #52525b !important;
-}
-.gradio-container button[role="tab"][aria-selected="true"] {
-    color: #1d4ed8 !important;
-}
 .ll-header {
-    padding: 8px 4px 12px 4px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 4px 2px 12px 2px;
+    border-bottom: 1px solid #e4e4e7;
+    margin-bottom: 10px;
+}
+.ll-header-meta {
+    font-size: 13px;
+    color: #52525b;
+    font-weight: 500;
+}
+.ll-panel {
+    background: #ffffff !important;
+    border: 1px solid #d4d4d8 !important;
+    border-radius: 12px !important;
+    padding: 18px 20px !important;
+    margin-bottom: 14px !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+    gap: 12px !important;
+}
+.ll-panel > .form {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+.ll-panel .gr-box,
+.ll-panel .block {
+    box-shadow: none !important;
+}
+.ll-panel > .html-container,
+.ll-panel > .block.padded:not(.gr-accordion) {
+    border: none !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    background: transparent !important;
+}
+.ll-panel-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #f1f5f9;
+    margin-bottom: 2px;
+}
+.ll-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    border-radius: 6px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1d4ed8;
+    font-size: 13px;
+    font-weight: 700;
+    margin-top: 1px;
+}
+.ll-panel-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #18181b;
+    line-height: 1.3;
+}
+.ll-panel-sub {
+    font-size: 13px;
+    color: #52525b;
+    margin-top: 2px;
+    line-height: 1.4;
+}
+.ll-compact-row {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 10px !important;
+    align-items: center !important;
+}
+.ll-compact-row > * {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 118px !important;
+}
+.ll-transport-row {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+    align-items: center !important;
+}
+.ll-transport-row > * {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+}
+.ll-preview-row {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+}
+.ll-preview-row > * {
+    min-width: 0 !important;
+    width: 100% !important;
+}
+.ll-compact-file .upload-container,
+.ll-compact-file .file-preview-holder {
+    min-height: 112px !important;
 }
 .ll-card {
     background: #ffffff;
-    border: 1px solid #e4e4e7;
+    border: 1px solid #d4d4d8;
     border-radius: 12px;
-    padding: 18px 20px;
+    padding: 16px 18px;
     margin-bottom: 12px;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
+.ll-card-flat {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 12px 14px;
+}
 .ll-grid-3 {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
-    margin: 12px 0;
+    margin: 4px 0;
+}
+.ll-grid-3 .ll-card {
+    margin-bottom: 0;
+    min-height: 108px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
 }
 .ll-stat-label {
     font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: #71717a;
+    color: #52525b;
     font-weight: 600;
 }
 .ll-stat-value {
@@ -164,6 +401,7 @@ body {
     font-size: 13px;
     color: #52525b;
     margin-top: 4px;
+    line-height: 1.45;
 }
 .ll-pill {
     display: inline-block;
@@ -171,11 +409,12 @@ body {
     border-radius: 999px;
     font-size: 12px;
     font-weight: 600;
+    white-space: nowrap;
 }
 .ll-pill-green { background: #dcfce7; color: #166534; }
 .ll-pill-amber { background: #ffedd5; color: #9a3412; }
 .ll-pill-red { background: #fee2e2; color: #991b1b; }
-.ll-pill-blue { background: #dbeafe; color: #1d4ed8; }
+.ll-pill-blue { background: #eff6ff; color: #1d4ed8; }
 .ll-pill-gray { background: #f4f4f5; color: #3f3f46; }
 .ll-progress-wrap {
     width: 100%;
@@ -192,33 +431,95 @@ body {
 }
 .ll-job-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
     gap: 12px;
-    margin: 8px 0 12px 0;
-}
-.ll-step-title {
-    font-size: 15px;
-    font-weight: 700;
-    color: #18181b;
-    margin: 10px 0 4px 0;
+    margin: 4px 0;
 }
 .ll-radio-cards .wrap {
     display: grid !important;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)) !important;
     gap: 10px !important;
 }
 .ll-radio-cards label {
-    background: #ffffff !important;
-    border: 1px solid #d4d4d8 !important;
-    border-radius: 10px !important;
+    background: #f8fafc !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 8px !important;
     padding: 12px 14px !important;
 }
 .ll-summary-box {
     background: #f8fafc;
     border: 1px solid #cbd5e1;
-    border-radius: 10px;
-    padding: 14px 16px;
-    margin: 8px 0;
+    border-radius: 8px;
+    padding: 12px 14px;
+}
+.ll-kv-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 6px 0;
+    border-bottom: 1px solid #e2e8f0;
+    font-size: 13px;
+}
+.ll-kv-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+.ll-kv-key {
+    color: #52525b;
+    font-weight: 500;
+}
+.ll-kv-val {
+    color: #18181b;
+    font-weight: 600;
+    text-align: right;
+}
+.ll-sticky-col {
+    position: sticky;
+    top: 14px;
+    align-self: flex-start;
+}
+@media (max-width: 900px) {
+    .ll-sticky-col {
+        position: static;
+    }
+    .ll-grid-3 {
+        grid-template-columns: 1fr;
+    }
+    .ll-create-row,
+    .ll-stack-mobile {
+        flex-direction: column !important;
+    }
+    .ll-compact-row > * {
+        width: 100% !important;
+    }
+}
+@media (max-width: 640px) {
+    .gradio-container,
+    .gradio-container > .main,
+    .gradio-container > .main > .wrap {
+        padding-left: 8px !important;
+        padding-right: 8px !important;
+    }
+    .gradio-container {
+        padding-top: 10px !important;
+        padding-bottom: 24px !important;
+    }
+    .ll-panel {
+        padding: 14px !important;
+    }
+    .gradio-container button[role="tab"] {
+        padding: 6px 8px !important;
+        font-size: 13px !important;
+    }
+    .ll-preview-row {
+        grid-template-columns: 1fr !important;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ll-progress-fill {
+        transition: none !important;
+    }
 }
 """
 
@@ -328,8 +629,20 @@ def _friendly_model_choices(
             bool(rec and rec.runtime_validated),
         )
         short_name = prof.label.replace(" encode-decode", "").replace(" Empty-Prompt", "")
-        choices.append((f"{short_name} — {badge}", prof.id))
+        choices.append((f"{short_name} ({badge})", prof.id))
     return choices
+
+
+def _friendly_profile_short_name(profile_id: str) -> str:
+    return {
+        "sd15_vae": "SD 1.5 VAE",
+        "sd15_pipeline_vae": "SD 1.5 Pipeline VAE",
+        "sd21_vae": "SD 2.1 VAE",
+        "sdxl_vae": "SDXL VAE",
+        "sd15_img2img": "SD 1.5 Img2Img",
+        "sd21_img2img": "SD 2.1 Img2Img",
+        "sdxl_img2img": "SDXL Img2Img",
+    }.get(profile_id, profile_id.replace("_", " ").title())
 
 
 def _render_home_hero_html(overview: StartupOverview) -> str:
@@ -344,37 +657,34 @@ def _render_home_hero_html(overview: StartupOverview) -> str:
 
     if overview.startup.needs_first_run_setup:
         rec_names = ", ".join(
-            overview.bundle.recommendations_by_profile and [
-                k.replace("_", " ").upper() for k in overview.bundle.recommended_profiles
-            ]
+            _friendly_profile_short_name(k) for k in overview.bundle.recommended_profiles
         ) or "SD 1.5 VAE"
         return (
-            "<div class='ll-card'>"
+            "<div>"
             "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;'>"
-            "<div><h2 style='margin:0;'>Welcome to LaunderLab</h2>"
-            "<div class='ll-muted'>Checking your hardware, available models, and workspace...</div></div>"
+            "<div><h2 style='margin:0;font-size:20px;'>Welcome to LaunderLab</h2>"
+            "<div class='ll-muted'>Hardware and local model cache checked on startup.</div></div>"
             "<span class='ll-pill ll-pill-blue'>First launch setup</span>"
             "</div>"
-            f"<div style='margin-top:12px;'><strong>Hardware detected:</strong> {html.escape(gpu_str)} ({html.escape(vram_str)})</div>"
-            f"<div style='margin-top:4px;'><strong>Recommended models:</strong> {html.escape(rec_names)} "
-            f"(~{overview.bundle.total_recommended_download_gb:.1f} GB download for uncached items)</div>"
-            "<div class='ll-muted' style='margin-top:6px;'>Click <strong>Install recommended models</strong> below, or skip to start in limited mode.</div>"
+            f"<div class='ll-kv-row' style='margin-top:12px;'><span class='ll-kv-key'>Detected hardware</span><span class='ll-kv-val'>{html.escape(gpu_str)} ({html.escape(vram_str)})</span></div>"
+            f"<div class='ll-kv-row'><span class='ll-kv-key'>Recommended bundle</span><span class='ll-kv-val'>{html.escape(rec_names)} (~{overview.bundle.total_recommended_download_gb:.1f} GB for uncached models)</span></div>"
+            "<div class='ll-muted' style='margin-top:10px;'>Install the recommended bundle below to validate models cleanly, or skip to enter limited mode.</div>"
             "</div>"
         )
 
     return (
-        "<div class='ll-card'>"
+        "<div>"
         "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;'>"
-        "<div><h2 style='margin:0;'>Welcome back</h2>"
+        "<div><h2 style='margin:0;font-size:20px;'>Workspace ready</h2>"
         f"<div class='ll-muted'>System status: <span class='ll-pill {pill_cls}'>{html.escape(overview.system_status_label)}</span></div></div>"
         f"<div class='ll-muted'>v{__version__} · Local-only</div>"
         "</div>"
         "<div class='ll-grid-3' style='margin-top:14px;'>"
-        f"<div><div class='ll-stat-label'>GPU</div><div class='ll-stat-value' style='font-size:15px;'>{html.escape(gpu_str)}</div>"
+        f"<div class='ll-card-flat'><div class='ll-stat-label'>GPU</div><div class='ll-stat-value' style='font-size:15px;'>{html.escape(gpu_str)}</div>"
         f"<div class='ll-muted'>VRAM: {html.escape(vram_str)}</div></div>"
-        f"<div><div class='ll-stat-label'>Models ready</div><div class='ll-stat-value'>{overview.ready_model_count} validated</div>"
+        f"<div class='ll-card-flat'><div class='ll-stat-label'>Models ready</div><div class='ll-stat-value'>{overview.ready_model_count} validated</div>"
         f"<div class='ll-muted'>{overview.cached_model_count} cached locally</div></div>"
-        f"<div><div class='ll-stat-label'>Unfinished jobs</div><div class='ll-stat-value'>{overview.unfinished_job_count}</div>"
+        f"<div class='ll-card-flat'><div class='ll-stat-label'>Unfinished jobs</div><div class='ll-stat-value'>{overview.unfinished_job_count}</div>"
         f"<div class='ll-muted'>{'Ready to resume' if overview.unfinished_job_count else 'No interrupted jobs'}</div></div>"
         "</div></div>"
     )
@@ -398,22 +708,22 @@ def _render_home_cards_html(overview: StartupOverview) -> str:
     return (
         "<div class='ll-grid-3'>"
         "<div class='ll-card'>"
-        "<div style='display:flex;justify-content:space-between;align-items:center;'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;'>"
         "<strong>Hardware</strong>"
         f"<span class='ll-pill {hw_pill}'>{html.escape(hw_state)}</span></div>"
-        f"<div class='ll-muted' style='margin-top:8px;'>{html.escape(hw_sub)}</div>"
+        f"<div class='ll-muted' style='margin-top:10px;'>{html.escape(hw_sub)}</div>"
         "</div>"
         "<div class='ll-card'>"
-        "<div style='display:flex;justify-content:space-between;align-items:center;'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;'>"
         "<strong>Models</strong>"
         f"<span class='ll-pill {m_pill}'>{html.escape(m_text)}</span></div>"
-        f"<div class='ll-muted' style='margin-top:8px;'>{len(overview.bundle.recommended_profiles)} recommended for your hardware</div>"
+        f"<div class='ll-muted' style='margin-top:10px;'>{len(overview.bundle.recommended_profiles)} recommended for your hardware</div>"
         "</div>"
         "<div class='ll-card'>"
-        "<div style='display:flex;justify-content:space-between;align-items:center;'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;'>"
         "<strong>Jobs</strong>"
         f"<span class='ll-pill {j_pill}'>{html.escape(j_text)}</span></div>"
-        f"<div class='ll-muted' style='margin-top:8px;'>Stored persistently in your workspace</div>"
+        f"<div class='ll-muted' style='margin-top:10px;'>Stored persistently in your workspace</div>"
         "</div>"
         "</div>"
     )
@@ -433,7 +743,7 @@ def _render_technical_details_md(overview: StartupOverview) -> str:
     ]
     for row in overview.bundle.readiness_rows:
         lines.append(
-            f"- `{row.profile_id}` (`{row.model_id}`): {row.hardware_status} — {row.readiness_summary}"
+            f"- `{row.profile_id}` (`{row.model_id}`): {row.hardware_status} · {row.readiness_summary}"
         )
     return "\n".join(lines)
 
@@ -487,16 +797,18 @@ def _render_model_note_html(profile: ModelProfile, overview: StartupOverview) ->
             "<code>stabilityai/sdxl-vae</code>; verify <code>vae_id</code> alignment if comparing with <code>sdxl_img2img</code>.</div>"
         )
     return (
-        "<div class='ll-card' style='padding:12px 14px;margin:6px 0;'>"
-        f"<strong>{html.escape(short_name)}</strong> "
+        "<div class='ll-card-flat' style='margin-top:4px;'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;'>"
+        f"<strong>{html.escape(short_name)}</strong>"
         f"<span class='ll-pill {pill}'>{html.escape(badge)}</span>"
-        f"<div class='ll-muted' style='margin-top:6px;'>"
+        "</div>"
+        "<div class='ll-muted' style='margin-top:6px;'>"
         f"Hardware: <strong>{html.escape(hw_label)}</strong> · "
         f"Downloaded: <strong>{'yes' if downloaded else 'no'}</strong> · "
         f"Loadable: <strong>{'yes' if loadable else 'no'}</strong> · "
-        f"Runtime validated: <strong>{'yes' if validated else 'no'}</strong>"
+        f"Validated: <strong>{'yes' if validated else 'no'}</strong>"
         "</div>"
-        f"<div class='ll-muted'>Status: <strong>{html.escape(status_text)}</strong> — {html.escape(cap.reason)}</div>"
+        f"<div class='ll-muted'>Status: <strong>{html.escape(status_text)}</strong> · {html.escape(cap.reason)}</div>"
         f"{extra}"
         f"{parity_note}"
         "</div>"
@@ -519,24 +831,23 @@ def _render_review_summary_html(
     eff_strength = 0.0 if mode == "vae_encode_decode" else strength
 
     if est_seconds is None:
-        time_str = "—"
+        time_str = "--"
     elif est_seconds >= 90:
         time_str = f"~{est_seconds / 60.0:.1f} minutes"
     else:
         time_str = f"~{est_seconds:.1f} seconds"
 
-    disk_str = f"~{req_bytes / (1024**3):.2f} GB" if req_bytes is not None else "—"
+    disk_str = f"~{req_bytes / (1024**3):.2f} GB" if req_bytes is not None else "--"
 
     return (
         "<div class='ll-summary-box'>"
-        "<div style='font-weight:700;margin-bottom:8px;'>Ready to process</div>"
-        f"<div><strong>Input:</strong> {html.escape(count_str)}</div>"
-        f"<div><strong>Mode:</strong> {html.escape(mode_str)}</div>"
-        f"<div><strong>Model:</strong> {html.escape(short_name)}</div>"
-        f"<div><strong>Strength:</strong> {eff_strength:.2f} ({html.escape(classify_strength_band(mode, eff_strength))})</div>"
-        f"<div><strong>Output:</strong> {html.escape(output_format.upper())}</div>"
-        f"<div><strong>Estimated time:</strong> {html.escape(time_str)}</div>"
-        f"<div><strong>Required disk space:</strong> {html.escape(disk_str)}</div>"
+        f"<div class='ll-kv-row'><span class='ll-kv-key'>Input dataset</span><span class='ll-kv-val'>{html.escape(count_str)}</span></div>"
+        f"<div class='ll-kv-row'><span class='ll-kv-key'>Method</span><span class='ll-kv-val'>{html.escape(mode_str)}</span></div>"
+        f"<div class='ll-kv-row'><span class='ll-kv-key'>Model</span><span class='ll-kv-val'>{html.escape(short_name)}</span></div>"
+        f"<div class='ll-kv-row'><span class='ll-kv-key'>Strength</span><span class='ll-kv-val'>{eff_strength:.2f} ({html.escape(classify_strength_band(mode, eff_strength))})</span></div>"
+        f"<div class='ll-kv-row'><span class='ll-kv-key'>Output format</span><span class='ll-kv-val'>{html.escape(output_format.upper())}</span></div>"
+        f"<div class='ll-kv-row'><span class='ll-kv-key'>Estimated time</span><span class='ll-kv-val'>{html.escape(time_str)}</span></div>"
+        f"<div class='ll-kv-row'><span class='ll-kv-key'>Required disk</span><span class='ll-kv-val'>{html.escape(disk_str)}</span></div>"
         "</div>"
     )
 
@@ -554,26 +865,30 @@ def _render_progress_html(
 ) -> str:
     pct = int(round((completed / total) * 100)) if total > 0 else 0
     if eta is None:
-        eta_str = "—"
+        eta_str = "--"
     elif eta >= 90:
         eta_str = f"{eta / 60.0:.1f} min"
     else:
         eta_str = f"{eta:.1f}s"
     default_label = (
-        "Done"
-        if state in {"completed", "completed_with_errors", "cancelled", "paused"}
-        else "Waiting to start"
+        "Done (output ZIP ready below)"
+        if state in {"completed", "completed_with_errors"}
+        else (
+            "Stopped cleanly"
+            if state in {"cancelled", "paused"}
+            else "Waiting to start"
+        )
     )
     cur = html.escape(current_file or default_label)
     pill = _pill_class(state)
     return (
-        "<div class='ll-card'>"
-        f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
+        "<div class='ll-card-flat'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;'>"
         f"<strong>Progress: {completed} / {total} ({pct}%)</strong>"
         f"<span class='ll-pill {pill}'>{html.escape(state)}</span></div>"
         f"<div class='ll-progress-wrap'><div class='ll-progress-fill' style='width:{pct}%'></div></div>"
         f"<div class='ll-muted'>Completed: {completed} · Failed: {failed} · Skipped: {skipped}</div>"
-        f"<div class='ll-muted'>Speed: {throughput:.2f} images/sec · Estimated remaining: {eta_str}</div>"
+        f"<div class='ll-muted'>Speed: {throughput:.2f} images/sec · Remaining: {eta_str}</div>"
         f"<div class='ll-muted'>Current image: <code>{cur}</code></div>"
         "</div>"
     )
@@ -582,9 +897,9 @@ def _render_progress_html(
 def _render_job_cards_html(jobs: list[dict[str, Any]]) -> str:
     if not jobs:
         return (
-            "<div class='ll-card'>"
+            "<div class='ll-card-flat'>"
             "<strong>No jobs yet</strong>"
-            "<div class='ll-muted'>Create a dataset on the Create dataset tab to start your first laundering job.</div>"
+            "<div class='ll-muted'>Upload a ZIP in Create dataset to start your first laundering job.</div>"
             "</div>"
         )
 
@@ -605,7 +920,7 @@ def _render_job_cards_html(jobs: list[dict[str, Any]]) -> str:
 
         if state == "running":
             eta = item.get("eta_seconds")
-            eta_s = f"{eta / 60:.1f} min" if eta and eta >= 90 else (f"{eta:.0f}s" if eta else "—")
+            eta_s = f"{eta / 60:.1f} min" if eta and eta >= 90 else (f"{eta:.0f}s" if eta else "--")
             body = (
                 f"<div>Progress: <strong>{item['completed']} / {item['total']}</strong></div>"
                 f"<div class='ll-muted'>Speed: {item['throughput']:.2f} images/sec · Remaining: {eta_s}</div>"
@@ -651,7 +966,7 @@ def _read_log_tail(log_path: Path, max_lines: int = 80) -> str:
 
 def _strength_presets_from_custom(val: float | None, mode: str) -> str:
     if mode == "vae_encode_decode":
-        return "0.00 — locked for exact VAE encode–decode laundering"
+        return "0.00 (locked for exact VAE encode–decode laundering)"
     if val is None:
         return "Enter a finite strength between 0.01 and 1.00"
     if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(float(val)):
@@ -697,601 +1012,679 @@ def build_app(
 
         gr.HTML(
             "<div class='ll-header'>"
-            "<h1 style='margin:0;font-size:26px;'>LaunderLab</h1>"
-            "<div class='ll-muted'>Local research dataset generator for Stable Diffusion laundering detection</div>"
+            "<div><h1 style='margin:0;font-size:24px;letter-spacing:-0.01em;'>LaunderLab</h1>"
+            "<div class='ll-muted' style='margin-top:2px;'>Local Stable Diffusion laundering dataset workbench</div></div>"
+            f"<div class='ll-header-meta'>v{__version__} · 127.0.0.1 local workspace</div>"
             "</div>"
         )
 
-        with gr.Tabs(selected="home") as main_tabs:
+        with gr.Tabs(selected="home", overflow_behavior="wrap") as main_tabs:
             # ================================================================
             # TAB 1: HOME
             # ================================================================
             with gr.Tab("Home", id="home"):
-                home_hero_html = gr.HTML(value=_render_home_hero_html(initial_overview))
+                with gr.Column(elem_classes=["ll-panel"]):
+                    home_hero_html = gr.HTML(value=_render_home_hero_html(initial_overview))
 
-                # Primary dashboard actions
-                with gr.Row():
-                    home_create_btn = gr.Button(
-                        "Create dataset",
-                        variant="primary",
-                        visible=not initial_overview.startup.needs_first_run_setup,
-                    )
-                    home_resume_btn = gr.Button(
-                        "Resume job",
-                        variant="secondary",
-                        visible=(
-                            not initial_overview.startup.needs_first_run_setup
-                            and initial_overview.unfinished_job_count > 0
-                        ),
-                    )
-                    home_install_btn = gr.Button(
-                        "Install recommended models",
-                        variant="primary",
+                    with gr.Row(elem_classes=["ll-compact-row"]):
+                        home_create_btn = gr.Button(
+                            "Create dataset",
+                            variant="primary",
+                            visible=not initial_overview.startup.needs_first_run_setup,
+                        )
+                        home_resume_btn = gr.Button(
+                            "Resume job",
+                            variant="secondary",
+                            visible=(
+                                not initial_overview.startup.needs_first_run_setup
+                                and initial_overview.unfinished_job_count > 0
+                            ),
+                        )
+                        home_install_btn = gr.Button(
+                            "Install recommended models",
+                            variant="primary",
+                            visible=initial_overview.startup.needs_first_run_setup,
+                        )
+                        home_skip_btn = gr.Button(
+                            "Skip model download",
+                            variant="secondary",
+                            visible=initial_overview.startup.needs_first_run_setup,
+                        )
+
+                    with gr.Accordion(
+                        "Customize first-run model selection",
+                        open=False,
                         visible=initial_overview.startup.needs_first_run_setup,
-                    )
-                    home_skip_btn = gr.Button(
-                        "Skip model download",
-                        variant="secondary",
-                        visible=initial_overview.startup.needs_first_run_setup,
-                    )
+                    ) as home_custom_acc:
+                        home_custom_cbg = gr.CheckboxGroup(
+                            label="Choose models to download and validate",
+                            choices=selectable_models,
+                            value=initial_overview.bundle.recommended_profiles,
+                        )
+                        home_license_cb = gr.Checkbox(
+                            label="I accept upstream Stable Diffusion model licences for selected downloads.",
+                            value=True,
+                        )
+                        home_install_custom_btn = gr.Button(
+                            "Download and validate selected models", variant="secondary"
+                        )
 
-                with gr.Accordion(
-                    "Customize first-run model selection",
-                    open=False,
-                    visible=initial_overview.startup.needs_first_run_setup,
-                ) as home_custom_acc:
-                    home_custom_cbg = gr.CheckboxGroup(
-                        label="Choose models to download and validate",
-                        choices=selectable_models,
-                        value=initial_overview.bundle.recommended_profiles,
+                    home_setup_status_tb = gr.Textbox(
+                        label="Setup status",
+                        visible=False,
+                        interactive=False,
+                        lines=5,
                     )
-                    home_license_cb = gr.Checkbox(
-                        label="I accept upstream Stable Diffusion model licences for selected downloads.",
-                        value=True,
-                    )
-                    home_install_custom_btn = gr.Button(
-                        "Download & validate selected models", variant="secondary"
-                    )
-
-                home_setup_status_tb = gr.Textbox(
-                    label="Setup status",
-                    visible=False,
-                    interactive=False,
-                    lines=5,
-                )
 
                 home_cards_html = gr.HTML(value=_render_home_cards_html(initial_overview))
 
-                with gr.Row():
-                    home_manage_models_btn = gr.Button("Manage models", variant="secondary", size="sm")
-                    home_open_jobs_btn = gr.Button("Open jobs", variant="secondary", size="sm")
+                with gr.Column(elem_classes=["ll-panel"]):
+                    gr.HTML(
+                        "<div class='ll-panel-head'>"
+                        "<div><div class='ll-panel-title'>Workspace shortcuts and diagnostics</div>"
+                        "<div class='ll-panel-sub'>Jump directly to model management or saved jobs, or inspect detected system telemetry.</div></div>"
+                        "</div>"
+                    )
+                    with gr.Row(elem_classes=["ll-compact-row"]):
+                        home_manage_models_btn = gr.Button("Manage models", variant="secondary")
+                        home_open_jobs_btn = gr.Button("Open jobs", variant="secondary")
 
-                with gr.Accordion("View technical details", open=False):
-                    home_tech_md = gr.Markdown(value=_render_technical_details_md(initial_overview))
+                    with gr.Accordion("View technical details", open=False):
+                        home_tech_md = gr.Markdown(value=_render_technical_details_md(initial_overview))
 
             # ================================================================
             # TAB 2: CREATE DATASET
             # ================================================================
-            with gr.Tab("Create dataset", id="create"), gr.Row():
-                # Left column: Step-by-step configuration
-                with gr.Column(scale=6):
-                    gr.HTML("<div class='ll-step-title'>Step 1 — Select dataset</div>")
-                    zip_upload = gr.File(
-                        label="Upload ZIP archive",
-                        file_types=[".zip"],
-                        type="filepath",
-                    )
-                    dataset_summary_tb = gr.Textbox(
-                        label="Dataset check",
-                        value="No dataset selected",
-                        lines=4,
-                        interactive=False,
-                    )
+            with gr.Tab("Create dataset", id="create"), gr.Row(elem_classes=["ll-create-row"]):
+                # Left column: Sequential configuration panels
+                with gr.Column(scale=7):
+                    with gr.Column(elem_classes=["ll-panel"]):
+                        gr.HTML(
+                            "<div class='ll-panel-head'>"
+                            "<span class='ll-step-num'>1</span>"
+                            "<div><div class='ll-panel-title'>Dataset archive</div>"
+                            "<div class='ll-panel-sub'>Upload an image ZIP; unsupported files and Windows-unsafe filenames are isolated safely.</div></div>"
+                            "</div>"
+                        )
+                        with gr.Row(equal_height=True, elem_classes=["ll-stack-mobile"]):
+                            zip_upload = gr.File(
+                                label="Upload ZIP archive",
+                                file_types=[".zip"],
+                                type="filepath",
+                                elem_classes=["ll-compact-file"],
+                            )
+                            dataset_summary_tb = gr.Textbox(
+                                label="Dataset check",
+                                value="No dataset selected",
+                                lines=5,
+                                interactive=False,
+                            )
 
-                    gr.HTML("<div class='ll-step-title'>Step 2 — Select laundering method</div>")
-                    mode_radio = gr.Radio(
-                        label="Laundering method",
-                        show_label=False,
-                        elem_classes=["ll-radio-cards"],
-                        choices=[
-                            (
-                                "VAE encode–decode — Exact s = 0 laundering (fastest, recommended base case)",
-                                "vae_encode_decode",
-                            ),
-                            (
-                                "Stable Diffusion img2img — Low-strength denoising (requires more VRAM)",
-                                "img2img",
-                            ),
-                        ],
-                        value="vae_encode_decode",
-                    )
+                    with gr.Column(elem_classes=["ll-panel"]):
+                        gr.HTML(
+                            "<div class='ll-panel-head'>"
+                            "<span class='ll-step-num'>2</span>"
+                            "<div><div class='ll-panel-title'>Laundering method and model</div>"
+                            "<div class='ll-panel-sub'>Choose exact s = 0 VAE encode-decode or low-strength empty-prompt img2img.</div></div>"
+                            "</div>"
+                        )
+                        mode_radio = gr.Radio(
+                            label="Laundering method",
+                            show_label=False,
+                            elem_classes=["ll-radio-cards"],
+                            choices=[
+                                (
+                                    "VAE encode–decode: exact s = 0 laundering (fastest base case)",
+                                    "vae_encode_decode",
+                                ),
+                                (
+                                    "Stable Diffusion img2img: low-strength denoising (more VRAM)",
+                                    "img2img",
+                                ),
+                            ],
+                            value="vae_encode_decode",
+                        )
+                        profile_dd = gr.Dropdown(
+                            label="Model profile",
+                            choices=_friendly_model_choices(vae_profiles, initial_overview),
+                            value=default_profile.id,
+                        )
+                        model_note_html = gr.HTML(
+                            value=_render_model_note_html(default_profile, initial_overview)
+                        )
+                        with gr.Accordion("Model identifiers and licences", open=False):
+                            model_ids_md = gr.Markdown(
+                                value=(
+                                    f"- **Model ID:** `{default_profile.model_id}`\n"
+                                    f"- **VAE ID:** `{default_profile.vae_id}`\n"
+                                    f"- **Licence:** {default_profile.license_note}"
+                                )
+                            )
 
-                    gr.HTML("<div class='ll-step-title'>Step 3 — Select model</div>")
-                    profile_dd = gr.Dropdown(
-                        label="Model",
-                        choices=_friendly_model_choices(vae_profiles, initial_overview),
-                        value=default_profile.id,
-                    )
-                    model_note_html = gr.HTML(
-                        value=_render_model_note_html(default_profile, initial_overview)
-                    )
-                    with gr.Accordion("Model identifiers & licences", open=False):
-                        model_ids_md = gr.Markdown(
-                            value=(
-                                f"- **Model ID:** `{default_profile.model_id}`\n"
-                                f"- **VAE ID:** `{default_profile.vae_id}`\n"
-                                f"- **Licence:** {default_profile.license_note}"
+                    with gr.Column(elem_classes=["ll-panel"]):
+                        gr.HTML(
+                            "<div class='ll-panel-head'>"
+                            "<span class='ll-step-num'>3</span>"
+                            "<div><div class='ll-panel-title'>Denoising strength and options</div>"
+                            "<div class='ll-panel-sub'>Configure laundering intensity and optional pipeline overrides.</div></div>"
+                            "</div>"
+                        )
+                        vae_strength_info = gr.Markdown(
+                            value="**Strength: 0.00** (locked for exact VAE encode–decode laundering)",
+                            visible=True,
+                        )
+                        with gr.Column(visible=False) as img2img_strength_group:
+                            strength_preset_radio = gr.Radio(
+                                label="Strength presets",
+                                choices=["0.05", "0.10", "0.20", "Custom"],
+                                value="0.10",
+                            )
+                            strength_num = gr.Number(
+                                label="Custom strength (0.01-1.00)",
+                                value=0.10,
+                                step=0.01,
+                                visible=False,
+                            )
+                            strength_selected_md = gr.Markdown(
+                                value="Selected: **0.10** (`laundered_low`)"
+                            )
+
+                        with gr.Accordion("Advanced options (steps, scheduler, seed, format, post-processing)", open=False):
+                            with gr.Row(elem_classes=["ll-stack-mobile"]):
+                                steps_num = gr.Number(
+                                    label="Inference steps (img2img)",
+                                    value=20,
+                                    minimum=1,
+                                    maximum=200,
+                                    precision=0,
+                                )
+                                scheduler_dd = gr.Dropdown(
+                                    label="Scheduler",
+                                    choices=[
+                                        "DDIMScheduler",
+                                        "EulerDiscreteScheduler",
+                                        "DPMSolverMultistepScheduler",
+                                        "PNDMScheduler",
+                                        "LMSDiscreteScheduler",
+                                    ],
+                                    value="DDIMScheduler",
+                                )
+                            with gr.Row(elem_classes=["ll-stack-mobile"]):
+                                latent_mode_dd = gr.Dropdown(
+                                    label="VAE latent mode",
+                                    choices=[("mean (deterministic)", "mean"), ("sample", "sample")],
+                                    value="mean",
+                                )
+                                batch_override_num = gr.Number(
+                                    label="Batch size", value=1, minimum=1, maximum=8, precision=0
+                                )
+                            with gr.Row(elem_classes=["ll-stack-mobile"]):
+                                seed_policy_dd = gr.Dropdown(
+                                    label="Seed policy",
+                                    choices=["derived", "fixed"],
+                                    value="derived",
+                                )
+                                job_seed_num = gr.Number(label="Job seed", value=12345, precision=0)
+                            with gr.Row(elem_classes=["ll-stack-mobile"]):
+                                output_fmt_dd = gr.Dropdown(
+                                    label="Output format",
+                                    choices=["png", "jpg", "webp"],
+                                    value="png",
+                                )
+                                jpeg_quality_num = gr.Number(
+                                    label="JPEG/WEBP quality", value=95, minimum=1, maximum=100, precision=0
+                                )
+                            with gr.Row(elem_classes=["ll-stack-mobile"]):
+                                image_policy_dd = gr.Dropdown(
+                                    label="Padding / resize policy",
+                                    choices=[
+                                        ("Pad to multiple of 8 (recommended)", "pad_to_multiple_of_8"),
+                                        ("Center crop", "center_crop"),
+                                        ("Resize", "resize"),
+                                    ],
+                                    value="pad_to_multiple_of_8",
+                                )
+                                device_override_dd = gr.Dropdown(
+                                    label="Device", choices=["auto", "cuda", "cpu"], value="auto"
+                                )
+                            with gr.Row(elem_classes=["ll-stack-mobile"]):
+                                dtype_override_dd = gr.Dropdown(
+                                    label="Dtype",
+                                    choices=["auto", "float16", "bfloat16", "float32"],
+                                    value="auto",
+                                )
+                                offload_override_dd = gr.Dropdown(
+                                    label="CPU offload",
+                                    choices=["auto", "enabled", "disabled"],
+                                    value="auto",
+                                )
+                            with gr.Row(elem_classes=["ll-stack-mobile"]):
+                                vae_slicing_cb = gr.Checkbox(label="VAE slicing", value=True)
+                                attn_slicing_cb = gr.Checkbox(label="Attention slicing", value=True)
+                                diag_export_cb = gr.Checkbox(
+                                    label="Export diagnostic diff maps", value=False
+                                )
+                                risky_override_cb = gr.Checkbox(
+                                    label="Allow risky hardware override", value=False
+                                )
+                            gr.Markdown("**Post-processing (optional robustness variant)**")
+                            with gr.Row(elem_classes=["ll-stack-mobile"]):
+                                pp_enabled_cb = gr.Checkbox(
+                                    label="Enable post-processing (preserves raw output)", value=False
+                                )
+                                pp_resize_num = gr.Number(label="Resize scale", value=None)
+                                pp_interp_dd = gr.Dropdown(
+                                    label="Interpolation",
+                                    choices=["lanczos", "bilinear", "bicubic", "nearest"],
+                                    value="lanczos",
+                                )
+                            with gr.Row(elem_classes=["ll-stack-mobile"]):
+                                pp_jpeg_num = gr.Number(label="JPEG quality", value=None)
+                                pp_blur_num = gr.Number(label="Blur radius", value=None)
+                                pp_fmt_dd = gr.Dropdown(
+                                    label="Format override",
+                                    choices=["same", "png", "jpg", "webp"],
+                                    value="same",
+                                )
+
+                # Right column: Sticky Run Summary + Execution & Outputs
+                with gr.Column(scale=5, elem_classes=["ll-sticky-col"]):
+                    with gr.Column(elem_classes=["ll-panel"]):
+                        gr.HTML(
+                            "<div class='ll-panel-head'>"
+                            "<div><div class='ll-panel-title'>Run summary</div>"
+                            "<div class='ll-panel-sub'>Confirm dataset settings before starting local inference.</div></div>"
+                            "</div>"
+                        )
+                        review_summary_html = gr.HTML(
+                            value=_render_review_summary_html(
+                                input_count=None,
+                                mode="vae_encode_decode",
+                                profile=default_profile,
+                                strength=0.0,
+                                output_format="png",
+                                est_seconds=None,
+                                req_bytes=None,
                             )
                         )
-
-                    gr.HTML("<div class='ll-step-title'>Step 4 — Configure strength</div>")
-                    vae_strength_info = gr.Markdown(
-                        value="**0.00** — locked for exact VAE encode–decode laundering",
-                        visible=True,
-                    )
-                    with gr.Group(visible=False) as img2img_strength_group:
-                        strength_preset_radio = gr.Radio(
-                            label="Strength presets",
-                            choices=["0.05", "0.10", "0.20", "Custom"],
-                            value="0.10",
+                        confirm_cb = gr.Checkbox(
+                            label="I have reviewed the dataset check and confirm starting local processing.",
+                            value=False,
                         )
-                        strength_num = gr.Number(
-                            label="Custom strength (0.01–1.00)",
-                            value=0.10,
-                            step=0.01,
-                            visible=False,
+                        start_btn = gr.Button(
+                            "Start processing",
+                            variant="primary",
+                            interactive=not initial_overview.capabilities[default_profile.id].is_blocked,
+                            elem_classes=["ll-primary-cta"],
                         )
-                        strength_selected_md = gr.Markdown(
-                            value="Selected: **0.10** (`laundered_low`)"
+                        action_status_tb = gr.Textbox(
+                            label="Status",
+                            value="Upload a ZIP dataset on the left to begin.",
+                            interactive=False,
+                            lines=2,
                         )
 
-                    gr.HTML("<div class='ll-step-title'>Step 5 — Advanced options</div>")
-                    with gr.Accordion("Advanced options", open=False):
-                        with gr.Row():
-                            steps_num = gr.Number(
-                                label="Inference steps (img2img)",
-                                value=20,
-                                minimum=1,
-                                maximum=200,
-                                precision=0,
-                            )
-                            scheduler_dd = gr.Dropdown(
-                                label="Scheduler",
-                                choices=[
-                                    "DDIMScheduler",
-                                    "EulerDiscreteScheduler",
-                                    "DPMSolverMultistepScheduler",
-                                    "PNDMScheduler",
-                                    "LMSDiscreteScheduler",
-                                ],
-                                value="DDIMScheduler",
-                            )
-                            latent_mode_dd = gr.Dropdown(
-                                label="VAE latent mode",
-                                choices=[("mean (deterministic)", "mean"), ("sample", "sample")],
-                                value="mean",
-                            )
-                        with gr.Row():
-                            seed_policy_dd = gr.Dropdown(
-                                label="Seed policy",
-                                choices=["derived", "fixed"],
-                                value="derived",
-                            )
-                            job_seed_num = gr.Number(label="Job seed", value=12345, precision=0)
-                            batch_override_num = gr.Number(
-                                label="Batch size", value=1, minimum=1, maximum=8, precision=0
-                            )
-                        with gr.Row():
-                            output_fmt_dd = gr.Dropdown(
-                                label="Output format",
-                                choices=["png", "jpg", "webp"],
-                                value="png",
-                            )
-                            jpeg_quality_num = gr.Number(
-                                label="JPEG/WEBP quality", value=95, minimum=1, maximum=100, precision=0
-                            )
-                            image_policy_dd = gr.Dropdown(
-                                label="Padding / resize policy",
-                                choices=[
-                                    ("Pad to multiple of 8 (recommended)", "pad_to_multiple_of_8"),
-                                    ("Center crop", "center_crop"),
-                                    ("Resize", "resize"),
-                                ],
-                                value="pad_to_multiple_of_8",
-                            )
-                        with gr.Row():
-                            device_override_dd = gr.Dropdown(
-                                label="Device", choices=["auto", "cuda", "cpu"], value="auto"
-                            )
-                            dtype_override_dd = gr.Dropdown(
-                                label="Dtype",
-                                choices=["auto", "float16", "bfloat16", "float32"],
-                                value="auto",
-                            )
-                            offload_override_dd = gr.Dropdown(
-                                label="CPU offload",
-                                choices=["auto", "enabled", "disabled"],
-                                value="auto",
-                            )
-                        with gr.Row():
-                            vae_slicing_cb = gr.Checkbox(label="VAE slicing", value=True)
-                            attn_slicing_cb = gr.Checkbox(label="Attention slicing", value=True)
-                            diag_export_cb = gr.Checkbox(
-                                label="Export diagnostic diff maps", value=False
-                            )
-                            risky_override_cb = gr.Checkbox(
-                                label="Allow risky hardware override", value=False
-                            )
-                        gr.Markdown("**Post-processing (optional robustness variant)**")
-                        with gr.Row():
-                            pp_enabled_cb = gr.Checkbox(
-                                label="Enable post-processing (preserves raw output)", value=False
-                            )
-                            pp_resize_num = gr.Number(label="Resize scale", value=None)
-                            pp_interp_dd = gr.Dropdown(
-                                label="Interpolation",
-                                choices=["lanczos", "bilinear", "bicubic", "nearest"],
-                                value="lanczos",
-                            )
-                            pp_jpeg_num = gr.Number(label="JPEG quality", value=None)
-                            pp_blur_num = gr.Number(label="Blur radius", value=None)
-                            pp_fmt_dd = gr.Dropdown(
-                                label="Format override",
-                                choices=["same", "png", "jpg", "webp"],
-                                value="same",
-                            )
-
-                # Right column: Review & Run + Progress & Preview
-                with gr.Column(scale=5):
-                    gr.HTML("<div class='ll-step-title'>Step 6 — Review and run</div>")
-                    review_summary_html = gr.HTML(
-                        value=_render_review_summary_html(
-                            input_count=None,
-                            mode="vae_encode_decode",
-                            profile=default_profile,
-                            strength=0.0,
-                            output_format="png",
-                            est_seconds=None,
-                            req_bytes=None,
+                    with gr.Column(elem_classes=["ll-panel"]):
+                        gr.HTML(
+                            "<div class='ll-panel-head'>"
+                            "<div><div class='ll-panel-title'>Progress and output</div>"
+                            "<div class='ll-panel-sub'>Download buttons appear here automatically once laundered_dataset.zip is packaged.</div></div>"
+                            "</div>"
                         )
-                    )
-                    confirm_cb = gr.Checkbox(
-                        label="I have reviewed the dataset check and confirm starting local processing.",
-                        value=False,
-                    )
-                    start_btn = gr.Button(
-                        "Start processing",
-                        variant="primary",
-                        interactive=not initial_overview.capabilities[default_profile.id].is_blocked,
-                    )
-                    action_status_tb = gr.Textbox(
-                        label="Status",
-                        value="Upload a ZIP dataset to begin.",
-                        interactive=False,
-                        lines=2,
-                    )
-
-                    progress_html = gr.HTML(
-                        value=_render_progress_html(0, 0, "idle", None, 0.0, None)
-                    )
-                    with gr.Row():
-                        pause_btn = gr.Button("Pause", variant="secondary", size="sm")
-                        resume_btn = gr.Button("Resume", variant="secondary", size="sm")
-                        cancel_btn = gr.Button("Cancel", variant="stop", size="sm")
-
-                    with gr.Row():
-                        download_zip_btn = gr.DownloadButton(
-                            label="Download ZIP", variant="primary", visible=False
+                        progress_html = gr.HTML(
+                            value=_render_progress_html(0, 0, "idle", None, 0.0, None)
                         )
-                        download_manifest_btn = gr.DownloadButton(
-                            label="Download manifest", variant="secondary", visible=False
+                        with gr.Row(elem_classes=["ll-transport-row"]):
+                            pause_btn = gr.Button("Pause", variant="secondary", size="sm")
+                            resume_btn = gr.Button("Resume", variant="secondary", size="sm")
+                            cancel_btn = gr.Button("Cancel", variant="stop", size="sm")
+
+                        with gr.Row(elem_classes=["ll-compact-row"]):
+                            download_zip_btn = gr.DownloadButton(
+                                label="Download ZIP", variant="primary", visible=False
+                            )
+                            download_manifest_btn = gr.DownloadButton(
+                                label="Download manifest", variant="secondary", visible=False
+                            )
+
+                        with gr.Row(elem_classes=["ll-preview-row"]):
+                            preview_orig = gr.Image(label="Original", type="filepath", height=128)
+                            preview_laun = gr.Image(label="Laundered", type="filepath", height=128)
+                            preview_diff = gr.Image(label="Diff map", type="filepath", height=128)
+                        preview_meta_tb = gr.Textbox(
+                            label="Latest preview metrics",
+                            interactive=False,
+                            lines=2,
                         )
 
-                    with gr.Row():
-                        preview_orig = gr.Image(label="Original", type="filepath", height=180)
-                        preview_laun = gr.Image(label="Laundered", type="filepath", height=180)
-                        preview_diff = gr.Image(label="Diff map", type="filepath", height=180)
-                    preview_meta_tb = gr.Textbox(
-                        label="Preview details",
-                        interactive=False,
-                        lines=2,
-                    )
-
-                    with gr.Accordion("View logs", open=False):
-                        log_box = gr.Textbox(label="Processing log", lines=10, interactive=False)
+                        with gr.Accordion("View processing log", open=False):
+                            log_box = gr.Textbox(label="Processing log", lines=10, interactive=False)
 
             # ================================================================
             # TAB 3: JOBS
             # ================================================================
             with gr.Tab("Jobs", id="jobs") as jobs_tab:
-                with gr.Row():
-                    gr.Markdown("### Your Jobs")
-                    refresh_jobs_btn = gr.Button("Refresh", variant="secondary", size="sm")
+                with gr.Column(elem_classes=["ll-panel"]):
+                    with gr.Row(elem_classes=["ll-compact-row"]):
+                        gr.Markdown("### Saved and Active Jobs")
+                        refresh_jobs_btn = gr.Button("Refresh list", variant="secondary", size="sm")
 
-                jobs_cards_html = gr.HTML(value=_render_job_cards_html(initial_jobs))
+                    jobs_cards_html = gr.HTML(value=_render_job_cards_html(initial_jobs))
 
-                job_selector_dd = gr.Dropdown(
-                    label="Select job",
-                    choices=[
-                        (
-                            f"{j['job_id']} — {j['state']} ({j['completed']}/{j['total']})",
-                            j["job_dir"],
+                with gr.Column(elem_classes=["ll-panel"]):
+                    gr.HTML(
+                        "<div class='ll-panel-head'>"
+                        "<div><div class='ll-panel-title'>Selected job controls</div>"
+                        "<div class='ll-panel-sub'>Download packaged ZIPs, inspect manifests, open local folders, or resume interrupted runs.</div></div>"
+                        "</div>"
+                    )
+                    job_selector_dd = gr.Dropdown(
+                        label="Select job",
+                        choices=[
+                            (
+                                f"{j['job_id']} · {j['state']} ({j['completed']}/{j['total']})",
+                                j["job_dir"],
+                            )
+                            for j in initial_jobs
+                        ],
+                        value=initial_jobs[0]["job_dir"] if initial_jobs else None,
+                    )
+
+                    with gr.Row(elem_classes=["ll-compact-row"]):
+                        hist_resume_btn = gr.Button("Resume job", variant="primary")
+                        hist_download_zip = gr.DownloadButton(
+                            label="Download ZIP",
+                            value=initial_jobs[0]["final_zip_path"] if initial_jobs and initial_jobs[0]["final_zip_path"] else None,
+                            visible=bool(initial_jobs and initial_jobs[0]["final_zip_path"]),
                         )
-                        for j in initial_jobs
-                    ],
-                    value=initial_jobs[0]["job_dir"] if initial_jobs else None,
-                )
+                        hist_open_folder_btn = gr.Button("Open folder", variant="secondary")
+                        hist_view_manifest = gr.DownloadButton(
+                            label="View manifest",
+                            value=initial_jobs[0]["manifest_path"] if initial_jobs and initial_jobs[0]["manifest_path"] else None,
+                            visible=bool(initial_jobs and initial_jobs[0]["manifest_path"]),
+                        )
 
-                with gr.Row():
-                    hist_resume_btn = gr.Button("Resume job", variant="primary")
-                    hist_download_zip = gr.DownloadButton(
-                        label="Download ZIP",
-                        value=initial_jobs[0]["final_zip_path"] if initial_jobs and initial_jobs[0]["final_zip_path"] else None,
-                        visible=bool(initial_jobs and initial_jobs[0]["final_zip_path"]),
-                    )
-                    hist_open_folder_btn = gr.Button("Open folder", variant="secondary")
-                    hist_view_manifest = gr.DownloadButton(
-                        label="View manifest",
-                        value=initial_jobs[0]["manifest_path"] if initial_jobs and initial_jobs[0]["manifest_path"] else None,
-                        visible=bool(initial_jobs and initial_jobs[0]["manifest_path"]),
-                    )
+                    with gr.Row(elem_classes=["ll-compact-row"]):
+                        hist_retry_btn = gr.Button("Retry failed", variant="secondary", size="sm")
+                        hist_package_btn = gr.Button("Package ZIP", variant="secondary", size="sm")
+                        hist_recover_lock_btn = gr.Button(
+                            "Recover stale lock (if crashed)", variant="secondary", size="sm"
+                        )
+                        hist_delete_btn = gr.Button("Delete job", variant="stop", size="sm")
 
-                with gr.Row():
-                    hist_retry_btn = gr.Button("Retry failed", variant="secondary", size="sm")
-                    hist_package_btn = gr.Button("Package ZIP", variant="secondary", size="sm")
-                    hist_delete_btn = gr.Button("Delete", variant="stop", size="sm")
+                    hist_status_tb = gr.Textbox(label="Job action status", interactive=False, lines=2)
 
-                hist_status_tb = gr.Textbox(label="Job action status", interactive=False, lines=2)
-
-                with gr.Accordion("View logs & technical details", open=False):
-                    hist_log_tb = gr.Textbox(
-                        label="Selected job log",
-                        value=_read_log_tail(Path(initial_jobs[0]["log_path"]))
-                        if initial_jobs and initial_jobs[0]["log_path"]
-                        else "Select a job to inspect logs.",
-                        lines=10,
-                        interactive=False,
-                    )
-                    hist_recover_lock_btn = gr.Button(
-                        "Recover stale lock (if crashed)", variant="secondary", size="sm"
-                    )
+                    with gr.Accordion("View logs and technical details", open=False):
+                        hist_log_tb = gr.Textbox(
+                            label="Selected job log",
+                            value=_read_log_tail(Path(initial_jobs[0]["log_path"]))
+                            if initial_jobs and initial_jobs[0]["log_path"]
+                            else "Select a job to inspect logs.",
+                            lines=10,
+                            interactive=False,
+                        )
 
             # ================================================================
             # TAB 4: SETTINGS
             # ================================================================
             with gr.Tab("Settings", id="settings"):
-                gr.Markdown("### Storage")
-                with gr.Row():
-                    set_data_root_tb = gr.Textbox(
-                        label="Data directory", value=cfg_settings.data_root
+                with gr.Column(elem_classes=["ll-panel"]):
+                    gr.HTML(
+                        "<div class='ll-panel-head'>"
+                        "<div><div class='ll-panel-title'>Storage and safety limits</div>"
+                        "<div class='ll-panel-sub'>Configure persistent workspace paths, model cache folder, and extraction bounds.</div></div>"
+                        "</div>"
                     )
-                    set_cache_dir_tb = gr.Textbox(
-                        label="Model cache directory", value=cfg_settings.model_cache_dir
-                    )
-                    set_retention_num = gr.Number(
-                        label="Temporary-file retention (hours)",
-                        value=cfg_settings.temp_retention_hours,
-                        precision=0,
-                    )
-                with gr.Row():
-                    set_max_zip_num = gr.Number(
-                        label="Max input ZIP (MB)",
-                        value=cfg_settings.max_archive_size_mb,
-                        precision=0,
-                    )
-                    set_max_ext_num = gr.Number(
-                        label="Max extracted size (MB)",
-                        value=cfg_settings.max_extracted_size_mb,
-                        precision=0,
-                    )
-                    set_max_px_num = gr.Number(
-                        label="Max image pixels",
-                        value=cfg_settings.max_image_pixels,
-                        precision=0,
-                    )
-                with gr.Row():
-                    save_settings_btn = gr.Button("Save changes", variant="primary")
-                    open_data_folder_btn = gr.Button("Open data folder", variant="secondary")
-                settings_status_tb = gr.Textbox(label="Storage status", interactive=False)
+                    with gr.Row(elem_classes=["ll-stack-mobile"]):
+                        set_data_root_tb = gr.Textbox(
+                            label="Data directory", value=cfg_settings.data_root
+                        )
+                        set_cache_dir_tb = gr.Textbox(
+                            label="Model cache directory", value=cfg_settings.model_cache_dir
+                        )
+                        set_retention_num = gr.Number(
+                            label="Temporary-file retention (hours)",
+                            value=cfg_settings.temp_retention_hours,
+                            precision=0,
+                        )
+                    with gr.Row(elem_classes=["ll-stack-mobile"]):
+                        set_max_zip_num = gr.Number(
+                            label="Max input ZIP (MB)",
+                            value=cfg_settings.max_archive_size_mb,
+                            precision=0,
+                        )
+                        set_max_ext_num = gr.Number(
+                            label="Max extracted size (MB)",
+                            value=cfg_settings.max_extracted_size_mb,
+                            precision=0,
+                        )
+                        set_max_px_num = gr.Number(
+                            label="Max image pixels",
+                            value=cfg_settings.max_image_pixels,
+                            precision=0,
+                        )
+                    with gr.Row(elem_classes=["ll-compact-row"]):
+                        save_settings_btn = gr.Button("Save changes", variant="primary")
+                        open_data_folder_btn = gr.Button("Open data folder", variant="secondary")
+                    settings_status_tb = gr.Textbox(label="Storage status", interactive=False)
 
-                gr.Markdown("### Models")
-                model_cache_summary_md = gr.Markdown(
-                    value=""
-                )
-                with gr.Row():
-                    settings_validate_models_btn = gr.Button("Validate models", variant="secondary")
-                    settings_download_rec_btn = gr.Button(
-                        "Download recommended models", variant="secondary"
+                with gr.Column(elem_classes=["ll-panel"]):
+                    gr.HTML(
+                        "<div class='ll-panel-head'>"
+                        "<div><div class='ll-panel-title'>Models and offline transfer</div>"
+                        "<div class='ll-panel-sub'>Validate downloaded models, manage cached weights, or export/import USB archives.</div></div>"
+                        "</div>"
                     )
-                    verify_cached_offline_btn = gr.Button(
-                        "Verify cached models (offline)", variant="secondary"
-                    )
-                with gr.Accordion("Manage downloaded models", open=False):
-                    models_readiness_df = gr.Dataframe(
-                        headers=[
-                            "Profile",
-                            "Status",
-                            "Hardware",
-                            "Downloaded",
-                            "Cached",
-                            "Loadable",
-                            "Validated",
-                            "Revision",
-                            "Disk (GB)",
-                            "Recommendation",
-                        ],
-                        value=[
-                            [
-                                r.profile_id,
-                                r.readiness_summary,
-                                r.hardware_status,
-                                "Yes" if r.downloaded else "No",
-                                "Yes" if r.cached else "No",
-                                "Yes" if r.loadable else "No",
-                                "Yes" if r.runtime_validated else "No",
-                                (
+                    model_cache_summary_md = gr.Markdown(value="")
+                    with gr.Row(elem_classes=["ll-compact-row"]):
+                        settings_validate_models_btn = gr.Button("Validate models", variant="secondary")
+                        settings_download_rec_btn = gr.Button(
+                            "Download recommended models", variant="secondary"
+                        )
+                        verify_cached_offline_btn = gr.Button(
+                            "Verify cached models (offline)", variant="secondary"
+                        )
+                    with gr.Accordion("Manage downloaded models", open=False):
+                        models_readiness_df = gr.Dataframe(
+                            headers=[
+                                "Profile",
+                                "Status",
+                                "Hardware",
+                                "Downloaded",
+                                "Cached",
+                                "Loadable",
+                                "Validated",
+                                "Revision",
+                                "Disk (GB)",
+                                "Recommendation",
+                            ],
+                            value=[
+                                [
+                                    r.profile_id,
+                                    r.readiness_summary,
+                                    r.hardware_status,
+                                    "Yes" if r.downloaded else "No",
+                                    "Yes" if r.cached else "No",
+                                    "Yes" if r.loadable else "No",
+                                    "Yes" if r.runtime_validated else "No",
                                     (
-                                        lambda rec: str(rec.revision)[:12]
-                                        if rec is not None and rec.revision
-                                        else "-"
-                                    )(initial_overview.startup.model_records.get(r.profile_id))
-                                ),
-                                r.disk_usage_gb,
-                                r.recommendation,
-                            ]
-                            for r in initial_overview.bundle.readiness_rows
-                        ],
-                        interactive=False,
-                    )
-                    with gr.Row():
-                        dl_extra_cbg = gr.CheckboxGroup(
-                            label="Download additional models",
-                            choices=selectable_models,
-                            value=[],
+                                        (
+                                            lambda rec: str(rec.revision)[:12]
+                                            if rec is not None and rec.revision
+                                            else "-"
+                                        )(initial_overview.startup.model_records.get(r.profile_id))
+                                    ),
+                                    r.disk_usage_gb,
+                                    r.recommendation,
+                                ]
+                                for r in initial_overview.bundle.readiness_rows
+                            ],
+                            interactive=False,
                         )
-                        dl_extra_license_cb = gr.Checkbox(
-                            label="Accept upstream model licences",
-                            value=True,
-                        )
-                    dl_extra_btn = gr.Button("Download selected models", variant="secondary")
-                    with gr.Row():
-                        rm_model_dd = gr.Dropdown(
-                            label="Remove cached model",
-                            choices=[p.id for p in reg.list_profiles()],
-                            value=default_profile.id,
-                        )
-                        rm_model_btn = gr.Button("Remove cached files", variant="stop")
-                with gr.Accordion("Offline model transfer (USB / air-gapped bundle)", open=False):
-                    gr.Markdown(
-                        "Export validated models to a portable archive (`.tar.zst` or `.tar.gz`), "
-                        "transfer via USB or external storage, and import offline on another machine with zero network access.\n\n"
-                        "> **Environment warning:** Copying model files transfers weights and configs only — it does **not** install Python, PyTorch, or CUDA dependencies on the target computer. Always set up the target machine's local `.venv` cleanly (`./start.sh`)."
-                    )
-                    transfer_allow_pickle_cb = gr.Checkbox(
-                        label="Allow unsafe legacy .bin pickle weights (security risk — opt in only for trusted bundles)",
-                        value=False,
-                        info="Only .safetensors weights are permitted by default because PyTorch .bin files can execute arbitrary code when loaded.",
-                    )
-                    with gr.Row():
-                        with gr.Column():
-                            gr.Markdown("#### Export models")
-                            export_profiles_cbg = gr.CheckboxGroup(
-                                label="Models to export (must be downloaded & validated)",
-                                choices=[
-                                    (
-                                        f"{p.label} — Validated"
-                                        if initial_overview.startup.model_records.get(p.id)
-                                        and initial_overview.startup.model_records[p.id].runtime_validated
-                                        else f"{p.label} (not validated yet)",
-                                        p.id,
-                                    )
-                                    for p in reg.list_profiles()
-                                ],
-                                value=[
-                                    p.id
-                                    for p in reg.list_profiles()
-                                    if initial_overview.startup.model_records.get(p.id)
-                                    and initial_overview.startup.model_records[p.id].runtime_validated
-                                ],
+                        with gr.Row():
+                            dl_extra_cbg = gr.CheckboxGroup(
+                                label="Download additional models",
+                                choices=selectable_models,
+                                value=[],
                             )
-                            export_dest_tb = gr.Textbox(
-                                label="Export archive path",
-                                value=str(
-                                    initial_overview.paths.outputs_dir / "launderlab_models_bundle.tar.gz"
-                                ),
-                                info="Default .tar.gz works on both Windows and Linux with zero extra tools (or change extension to .tar.zst on Linux with zstd).",
-                            )
-                            with gr.Row():
-                                export_estimate_btn = gr.Button(
-                                    "Check bundle size & disk space", variant="secondary"
-                                )
-                                export_bundle_btn = gr.Button(
-                                    "Export selected models", variant="primary"
-                                )
-                            export_plan_md = gr.Markdown("")
-                            export_download_file = gr.File(
-                                label="Exported model archive",
-                                interactive=False,
-                                visible=False,
-                            )
-                        with gr.Column():
-                            gr.Markdown("#### Import offline model bundle")
-                            import_bundle_file = gr.File(
-                                label="Upload bundle archive (.tar.zst or .tar.gz)",
-                                file_count="single",
-                                type="filepath",
-                            )
-                            import_bundle_path_tb = gr.Textbox(
-                                label="Or enter local archive path (e.g. USB drive)",
-                                placeholder="/media/usb/launderlab_models_sd15.tar.zst",
-                            )
-                            import_conflict_dd = gr.Dropdown(
-                                label="If a profile already exists in cache",
-                                choices=[
-                                    ("Keep & verify matching revision (reject mismatch)", "ask"),
-                                    ("Keep existing cached model", "keep"),
-                                    ("Install differing revision alongside", "alongside"),
-                                    ("Replace existing cached revision", "replace"),
-                                ],
-                                value="ask",
-                            )
-                            import_dry_run_cb = gr.Checkbox(
-                                label="Run hardware dry-run validation after offline load (recommended)",
+                            dl_extra_license_cb = gr.Checkbox(
+                                label="Accept upstream model licences",
                                 value=True,
                             )
-                            with gr.Row():
-                                verify_bundle_btn = gr.Button(
-                                    "Verify bundle archive", variant="secondary"
+                        with gr.Row(elem_classes=["ll-compact-row"]):
+                            dl_extra_btn = gr.Button("Download selected models", variant="secondary")
+                        with gr.Row():
+                            rm_model_dd = gr.Dropdown(
+                                label="Remove cached model",
+                                choices=[p.id for p in reg.list_profiles()],
+                                value=default_profile.id,
+                            )
+                            rm_model_btn = gr.Button("Remove cached files", variant="stop")
+                    with gr.Accordion("Offline model transfer (USB / air-gapped bundle)", open=False):
+                        gr.Markdown(
+                            "Export validated models to a portable archive (`.tar.zst` or `.tar.gz`), "
+                            "transfer via USB or external storage, and import offline on another machine with zero network access.\n\n"
+                            "> **Environment warning:** Copying model files transfers weights and configs only, and does **not** install Python, PyTorch, or CUDA dependencies on the target computer. Always set up the target machine's local `.venv` cleanly (`./start.sh` or `.\\start.bat`)."
+                        )
+                        transfer_allow_pickle_cb = gr.Checkbox(
+                            label="Allow unsafe legacy .bin pickle weights (security risk: opt in only for trusted bundles)",
+                            value=False,
+                            info="Only .safetensors weights are permitted by default because PyTorch .bin files can execute arbitrary code when loaded.",
+                        )
+                        with gr.Row():
+                            with gr.Column():
+                                gr.Markdown("#### Export models")
+                                export_profiles_cbg = gr.CheckboxGroup(
+                                    label="Models to export (must be downloaded and validated)",
+                                    choices=[
+                                        (
+                                            f"{p.label} (Validated)"
+                                            if initial_overview.startup.model_records.get(p.id)
+                                            and initial_overview.startup.model_records[p.id].runtime_validated
+                                            else f"{p.label} (not validated yet)",
+                                            p.id,
+                                        )
+                                        for p in reg.list_profiles()
+                                    ],
+                                    value=[
+                                        p.id
+                                        for p in reg.list_profiles()
+                                        if initial_overview.startup.model_records.get(p.id)
+                                        and initial_overview.startup.model_records[p.id].runtime_validated
+                                    ],
                                 )
-                                import_bundle_btn = gr.Button(
-                                    "Import offline model bundle", variant="primary"
+                                export_dest_tb = gr.Textbox(
+                                    label="Export archive path",
+                                    value=str(
+                                        initial_overview.paths.outputs_dir / "launderlab_models_bundle.tar.gz"
+                                    ),
+                                    info="Default .tar.gz works on both Windows and Linux with zero extra tools (or change extension to .tar.zst on Linux with zstd).",
                                 )
-                    transfer_result_md = gr.Markdown("")
-                    transfer_results_df = gr.Dataframe(
-                        headers=[
-                            "Profile",
-                            "Model ID",
-                            "Revision",
-                            "Files Verified",
-                            "Load Result",
-                            "Hardware",
-                            "Dry Run",
-                            "Final Status",
-                            "Details",
-                        ],
-                        value=[],
+                                with gr.Row(elem_classes=["ll-compact-row"]):
+                                    export_estimate_btn = gr.Button(
+                                        "Check bundle size and disk space", variant="secondary"
+                                    )
+                                    export_bundle_btn = gr.Button(
+                                        "Export selected models", variant="primary"
+                                    )
+                                export_plan_md = gr.Markdown("")
+                                export_download_file = gr.File(
+                                    label="Exported model archive",
+                                    interactive=False,
+                                    visible=False,
+                                )
+                            with gr.Column():
+                                gr.Markdown("#### Import offline model bundle")
+                                import_bundle_file = gr.File(
+                                    label="Upload bundle archive (.tar.zst or .tar.gz)",
+                                    file_count="single",
+                                    type="filepath",
+                                    elem_classes=["ll-compact-file"],
+                                )
+                                import_bundle_path_tb = gr.Textbox(
+                                    label="Or enter local archive path (e.g. USB drive)",
+                                    placeholder="/media/usb/launderlab_models_sd15.tar.gz",
+                                )
+                                import_conflict_dd = gr.Dropdown(
+                                    label="If a profile already exists in cache",
+                                    choices=[
+                                        ("Keep and verify matching revision (reject mismatch)", "ask"),
+                                        ("Keep existing cached model", "keep"),
+                                        ("Install differing revision alongside", "alongside"),
+                                        ("Replace existing cached revision", "replace"),
+                                    ],
+                                    value="ask",
+                                )
+                                import_dry_run_cb = gr.Checkbox(
+                                    label="Run hardware dry-run validation after offline load (recommended)",
+                                    value=True,
+                                )
+                                with gr.Row(elem_classes=["ll-compact-row"]):
+                                    verify_bundle_btn = gr.Button(
+                                        "Verify bundle archive", variant="secondary"
+                                    )
+                                    import_bundle_btn = gr.Button(
+                                        "Import offline model bundle", variant="primary"
+                                    )
+                        transfer_result_md = gr.Markdown("")
+                        transfer_results_df = gr.Dataframe(
+                            headers=[
+                                "Profile",
+                                "Model ID",
+                                "Revision",
+                                "Files Verified",
+                                "Load Result",
+                                "Hardware",
+                                "Dry Run",
+                                "Final Status",
+                                "Details",
+                            ],
+                            value=[],
+                            interactive=False,
+                        )
+                    models_action_tb = gr.Textbox(label="Model status", interactive=False, lines=2)
+
+                with gr.Column(elem_classes=["ll-panel"]):
+                    gr.HTML(
+                        "<div class='ll-panel-head'>"
+                        "<div><div class='ll-panel-title'>Hardware diagnostics</div>"
+                        "<div class='ll-panel-sub'>Refresh live GPU, CUDA, RAM, and disk capability checks.</div></div>"
+                        "</div>"
+                    )
+                    with gr.Row(elem_classes=["ll-compact-row"]):
+                        run_hw_check_btn = gr.Button("Run hardware check", variant="secondary")
+                    hw_status_tb = gr.Textbox(
+                        label="Hardware check result",
+                        value=f"{initial_overview.system.gpu_name or 'CPU-only'} · {initial_overview.cuda_check.message}",
                         interactive=False,
                     )
-                models_action_tb = gr.Textbox(label="Model status", interactive=False, lines=2)
+                    with gr.Accordion("View technical details", open=False):
+                        settings_tech_md = gr.Markdown(
+                            value=_render_technical_details_md(initial_overview)
+                        )
 
-                gr.Markdown("### Hardware")
-                run_hw_check_btn = gr.Button("Run hardware check", variant="secondary")
-                hw_status_tb = gr.Textbox(
-                    label="Hardware check result",
-                    value=f"{initial_overview.system.gpu_name or 'CPU-only'} — {initial_overview.cuda_check.message}",
-                    interactive=False,
-                )
-                with gr.Accordion("View technical details", open=False):
-                    settings_tech_md = gr.Markdown(
-                        value=_render_technical_details_md(initial_overview)
+                with gr.Column(elem_classes=["ll-panel"]):
+                    gr.HTML(
+                        "<div class='ll-panel-head'>"
+                        "<div><div class='ll-panel-title'>Maintenance and danger zone</div>"
+                        "<div class='ll-panel-sub'>Clean temporary scratch folders or reset local LaunderLab application data.</div></div>"
+                        "</div>"
                     )
-
-                gr.Markdown("### Danger zone")
-                with gr.Row():
-                    clear_tmp_btn = gr.Button("Clear temporary files", variant="secondary")
-                with gr.Accordion("Reset application data", open=False):
-                    gr.Markdown(
-                        "Deleting resets setup settings, saved jobs, generated outputs, logs, and optionally downloaded models. "
-                        "Type **DELETE** to confirm."
-                    )
-                    reset_keep_models_cb = gr.Checkbox(
-                        label="Keep downloaded Hugging Face models", value=False
-                    )
-                    reset_confirm_tb = gr.Textbox(
-                        label="Confirmation (type DELETE)", placeholder="DELETE"
-                    )
-                    reset_app_btn = gr.Button("Reset application data", variant="stop")
-                danger_status_tb = gr.Textbox(label="Cleanup / reset status", interactive=False)
+                    with gr.Row(elem_classes=["ll-compact-row"]):
+                        clear_tmp_btn = gr.Button("Clear temporary files", variant="secondary")
+                    with gr.Accordion("Reset application data", open=False):
+                        gr.Markdown(
+                            "Deleting resets setup settings, saved jobs, generated outputs, logs, and optionally downloaded models. "
+                            "Type **DELETE** to confirm."
+                        )
+                        reset_keep_models_cb = gr.Checkbox(
+                            label="Keep downloaded Hugging Face models", value=False
+                        )
+                        reset_confirm_tb = gr.Textbox(
+                            label="Confirmation (type DELETE)", placeholder="DELETE"
+                        )
+                        reset_app_btn = gr.Button("Reset application data", variant="stop")
+                    danger_status_tb = gr.Textbox(label="Cleanup / reset status", interactive=False)
 
         _ = main_tabs
 
@@ -1357,7 +1750,7 @@ def build_app(
             ]
             export_choices = [
                 (
-                    f"{p.label} — Validated"
+                    f"{p.label} (Validated)"
                     if ov.startup.model_records.get(p.id)
                     and ov.startup.model_records[p.id].runtime_validated
                     else f"{p.label} (not validated yet)",
@@ -1395,7 +1788,7 @@ def build_app(
                 model_rows,
                 gr.update(choices=export_choices, value=export_defaults),
                 _render_technical_details_md(ov),
-                f"{ov.system.gpu_name or 'CPU-only'} — {ov.cuda_check.message}",
+                f"{ov.system.gpu_name or 'CPU-only'} · {ov.cuda_check.message}",
             )
 
         _overview_outputs = [
@@ -1717,7 +2110,7 @@ def build_app(
                 review,
             )
 
-        mode_radio.change(
+        mode_radio.input(
             fn=_on_mode_changed,
             inputs=[mode_radio, overview_state, output_fmt_dd, validation_meta_state],
             outputs=[
@@ -1769,7 +2162,7 @@ def build_app(
                 review,
             )
 
-        profile_dd.change(
+        profile_dd.input(
             fn=_on_profile_changed,
             inputs=[
                 profile_dd,
@@ -1809,7 +2202,7 @@ def build_app(
                 review,
             )
 
-        strength_preset_radio.change(
+        strength_preset_radio.input(
             fn=_on_strength_preset,
             inputs=[
                 strength_preset_radio,
@@ -1842,13 +2235,13 @@ def build_app(
             )
             return _strength_presets_from_custom(custom_s, mode), review
 
-        strength_num.change(
+        strength_num.input(
             fn=_on_custom_strength,
             inputs=[strength_num, mode_radio, profile_dd, output_fmt_dd, validation_meta_state],
             outputs=[strength_selected_md, review_summary_html],
         )
 
-        output_fmt_dd.change(
+        output_fmt_dd.input(
             fn=lambda fmt, m, p, pr, cs, meta: _render_review_summary_html(
                 input_count=meta.get("count"),
                 mode=m,
@@ -2125,7 +2518,7 @@ def build_app(
             cur_settings = AppSettings.from_dict(cur_settings_dict)
             jobs = list_jobs_rich(cur_settings, registry=reg)
             choices = [
-                (f"{j['job_id']} — {j['state']} ({j['completed']}/{j['total']})", j["job_dir"])
+                (f"{j['job_id']} · {j['state']} ({j['completed']}/{j['total']})", j["job_dir"])
                 for j in jobs
             ]
             chosen = selected_dir if selected_dir and any(j["job_dir"] == selected_dir for j in jobs) else (jobs[0]["job_dir"] if jobs else None)
