@@ -114,7 +114,7 @@ python -m launderlab models export \
   --output /media/usb/launderlab_models_sd15.tar.zst
 ```
 
-If `zstd` is unavailable on the host, LaunderLab automatically falls back to stdlib gzip (`.tar.gz`). You may also explicitly choose `.tar.gz` as the `--output` suffix.
+If `zstd` is unavailable on the host (for example on most default Windows setups), LaunderLab automatically falls back to stdlib gzip (`.tar.gz`). When exporting on Linux specifically to share via USB with **Windows teammates**, choose `.tar.gz` (`--output launderlab_models_sd15.tar.gz`) so Windows can import the bundle cleanly using Python's built-in library with zero extra tools.
 
 Each export writes:
 - `<archive>` (`.tar.zst` or `.tar.gz`) containing `bundle.json`, `checksums.sha256`, `README.txt`, and `models/<profile_id>/...`

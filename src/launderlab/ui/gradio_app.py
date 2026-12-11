@@ -1171,8 +1171,9 @@ def build_app(
                             export_dest_tb = gr.Textbox(
                                 label="Export archive path",
                                 value=str(
-                                    initial_overview.paths.outputs_dir / "launderlab_models_bundle.tar.zst"
+                                    initial_overview.paths.outputs_dir / "launderlab_models_bundle.tar.gz"
                                 ),
+                                info="Default .tar.gz works on both Windows and Linux with zero extra tools (or change extension to .tar.zst on Linux with zstd).",
                             )
                             with gr.Row():
                                 export_estimate_btn = gr.Button(

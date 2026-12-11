@@ -4,13 +4,18 @@ LaunderLab targets **Python 3.11 or 3.12** in an isolated virtual environment (`
 
 ## Quick Automatic Setup (Recommended)
 
-From a fresh clone on Linux/macOS with [`uv`](https://docs.astral.sh/uv/) or Python 3.11/3.12 installed:
+From a fresh clone with [`uv`](https://docs.astral.sh/uv/) or Python 3.11/3.12 installed:
 
-```bash
-./start.sh
-```
+- **Linux / macOS:**
+  ```bash
+  ./start.sh
+  ```
+- **Windows (VS Code Terminal — PowerShell / CMD — or Explorer):**
+  ```powershell
+  .\start.bat
+  ```
 
-`./start.sh` automatically creates `.venv` if missing, installs LaunderLab (using `uv pip install --torch-backend=auto -e .` when `uv` is installed), checks port availability, and launches the local UI. Use `./start.sh --no-bootstrap` to skip automatic `.venv` creation.
+Each launcher automatically creates `.venv` if missing, installs LaunderLab (using `uv pip install --torch-backend=auto -e .` when `uv` is installed so CUDA PyTorch is selected automatically), checks port availability, and launches the local UI. Use `./start.sh --no-bootstrap` (or `.\start.bat -NoBootstrap`) to skip automatic `.venv` creation. Note: live execution tests to date ran on Linux; the Windows launcher wrappers mirror the same flow for PowerShell/CMD teammates.
 
 ---
 

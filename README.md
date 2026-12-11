@@ -14,13 +14,25 @@ Requires **Python 3.11 or 3.12** (or `uv`, which provisions Python 3.12 automati
 
 ### 1. Clone and Launch (No Manual Environment Activation Required)
 
+**Linux / macOS:**
+
 ```bash
 git clone <repository>
 cd LaunderLab
 ./start.sh
 ```
 
-On the first run, `./start.sh` automatically creates a local `.venv` and installs dependencies (never touching global Python), then opens the Gradio app on `http://127.0.0.1:7860`. Passing `--no-bootstrap` skips automatic `.venv` creation if you prefer manual setup (`uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -e .`).
+**Windows (VS Code Integrated Terminal — PowerShell / CMD — or Double-Click):**
+
+```powershell
+git clone <repository>
+cd LaunderLab
+.\start.bat
+```
+
+(`.\start.bat` safely invokes [start.ps1](start.ps1) with PowerShell `-ExecutionPolicy Bypass` scoped only to that run, so Windows script-policy restrictions do not block teammates in VS Code.)
+
+On the first run, `./start.sh` (or `.\start.bat` on Windows) automatically creates a local `.venv` and installs dependencies (never touching global Python), then opens the Gradio app on `http://127.0.0.1:7860`. Passing `--no-bootstrap` (`-NoBootstrap` on Windows) skips automatic `.venv` creation. Note that [start.ps1](start.ps1) and [start.bat](start.bat) match [start.sh](start.sh) parity cleanly, though live tests so far ran on Linux.
 
 > **PyTorch & CUDA note:** When bootstrapping via `uv`, `--torch-backend=auto` detects the local CUDA environment without hardcoding wheel URLs. See [docs/installation.md](docs/installation.md) for manual CUDA and CPU-only installation options.
 

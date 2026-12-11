@@ -9,10 +9,15 @@ LaunderLab separates **Graphical mode** (for everyday research dataset creation)
 Start the local browser interface (`http://127.0.0.1:7860`):
 
 ```bash
+# Linux / macOS
 ./start.sh
-# Supported launcher flags:
 ./start.sh --no-browser
 ./start.sh --port 7861
+
+# Windows (VS Code PowerShell / CMD terminal)
+.\start.bat
+.\start.bat -NoBrowser -Port 7861
+
 # Or run directly from the activated virtual environment:
 python -m launderlab ui
 ```

@@ -906,7 +906,6 @@ def _extract_and_verify_bundle(
             )
 
     fmt = _detect_archive_format(archive_path)
-    staging_resolved = staging_dir.resolve()
     raw_records: list[tuple[str, bytes | None, int]] = []
     # First pass extracts into temporary unstripped dir while validating tar safety strictly.
     raw_dir = staging_dir / "_raw_extract"
@@ -950,8 +949,9 @@ def _extract_and_verify_bundle(
                         f"Extracted bundle size exceeds limit ({max_extracted_bytes} bytes)."
                     )
 
-                out_file = (raw_dir / norm_name).resolve()
-                if not str(out_file).startswith(str(raw_dir.resolve()) + os.sep):
+                raw_resolved = raw_dir.resolve()
+                out_file = (raw_resolved / norm_name).resolve()
+                if os.path.commonpath([str(raw_resolved), str(out_file)]) != str(raw_resolved):
                     raise ArchiveSafetyError(f"Extracted path escaped staging dir: '{norm_name}'.")
                 out_file.parent.mkdir(parents=True, exist_ok=True)
 
@@ -991,8 +991,9 @@ def _extract_and_verify_bundle(
         if clean_rel in extracted_shas:
             raise ArchiveSafetyError(f"Conflicting normalized path '{clean_rel}' in bundle.")
         extracted_shas[clean_rel] = sha
-        dest_file = (payload_dir / clean_rel).resolve()
-        if not str(dest_file).startswith(str(staging_resolved) + os.sep):
+        payload_resolved = payload_dir.resolve()
+        dest_file = (payload_resolved / clean_rel).resolve()
+        if os.path.commonpath([str(payload_resolved), str(dest_file)]) != str(payload_resolved):
             raise ArchiveSafetyError(f"Normalized path escaped staging dir: '{clean_rel}'.")
         dest_file.parent.mkdir(parents=True, exist_ok=True)
         os.replace(raw_dir / raw_rel, dest_file)
