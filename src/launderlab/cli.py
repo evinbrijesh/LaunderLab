@@ -98,6 +98,11 @@ def build_parser() -> argparse.ArgumentParser:
     doctor_p.add_argument("--dry-run", action="store_true", help="Run synthetic dry-run on cached profiles.")
     doctor_p.add_argument("--profile", default=None, help="Limit dry-run to a specific profile ID.")
     doctor_p.add_argument("--allow-download", action="store_true", help="Allow downloading weights during dry-run.")
+    doctor_p.add_argument(
+        "--allow-pickle-weights",
+        action="store_true",
+        help="Allow loading legacy PyTorch .bin pickle weights (unsafe on untrusted checkpoints).",
+    )
     _add_common_flags(doctor_p)
 
     # list-models
@@ -147,6 +152,11 @@ def build_parser() -> argparse.ArgumentParser:
     m_exp.add_argument("--data-root", default=None, help="Persistent LaunderLab data directory.")
     m_exp.add_argument("--cache-dir", default=None, help="Source Hugging Face model cache directory.")
     m_exp.add_argument("--yes", action="store_true", help="Skip confirmation prompt before writing archive.")
+    m_exp.add_argument(
+        "--allow-pickle-weights",
+        action="store_true",
+        help="Allow exporting legacy PyTorch .bin pickle weights instead of .safetensors only.",
+    )
     _add_common_flags(m_exp)
 
     m_imp = m_sub.add_parser(
@@ -175,6 +185,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Skip hardware dry-run validation after offline loadability check.",
     )
+    m_imp.add_argument(
+        "--allow-pickle-weights",
+        action="store_true",
+        help="Allow importing/loading legacy PyTorch .bin pickle weights (RCE risk on untrusted archives).",
+    )
     _add_common_flags(m_imp)
 
     m_ver = m_sub.add_parser(
@@ -199,6 +214,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-dry-run",
         action="store_true",
         help="Skip hardware dry-run when verifying the local cache.",
+    )
+    m_ver.add_argument(
+        "--allow-pickle-weights",
+        action="store_true",
+        help="Allow verifying legacy PyTorch .bin pickle weights (RCE risk on untrusted bundles).",
     )
     _add_common_flags(m_ver)
 
@@ -288,6 +308,23 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Open the local UI automatically in the default browser.",
     )
+    ui_p.add_argument(
+        "--insecure-lan",
+        action="store_true",
+        default=False,
+        help="Explicitly allow binding a non-loopback host (requires per-session authentication).",
+    )
+    ui_p.add_argument(
+        "--auth-token",
+        default=None,
+        help="Explicit UI password token (defaults to LAUNDERLAB_UI_TOKEN or a random per-launch token).",
+    )
+    ui_p.add_argument(
+        "--no-auth",
+        action="store_true",
+        default=False,
+        help="Disable UI authentication prompt (allowed only on loopback addresses like 127.0.0.1).",
+    )
 
     return parser
 
@@ -360,6 +397,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
                 system,
                 allow_download=args.allow_download,
                 cache_dir=paths.model_cache_dir,
+                allow_pickle_weights=bool(getattr(args, "allow_pickle_weights", False)),
             )
     caps = evaluate_all_profiles(system, registry=registry, dry_runs=dry_runs)
     bundle = overview.bundle
@@ -544,6 +582,7 @@ def _cmd_models(args: argparse.Namespace) -> int:
             model_cache_dir=args.cache_dir,
             require_validated=True,
             auto_confirm=bool(args.yes),
+            allow_pickle_weights=bool(getattr(args, "allow_pickle_weights", False)),
             confirm_callback=None if args.json else _confirm_export_cli,
         )
         if args.json:
@@ -583,6 +622,7 @@ def _cmd_models(args: argparse.Namespace) -> int:
             conflict_policy=policy,
             conflict_resolver=resolver,
             run_dry_run=not args.no_dry_run,
+            allow_pickle_weights=bool(getattr(args, "allow_pickle_weights", False)),
         )
         if args.json:
             _emit_json(imp_res.to_dict())
@@ -617,6 +657,7 @@ def _cmd_models(args: argparse.Namespace) -> int:
                 args.archive_path,
                 data_root=args.data_root,
                 model_cache_dir=args.cache_dir,
+                allow_pickle_weights=bool(getattr(args, "allow_pickle_weights", False)),
             )
         else:
             ver_res = verify_cached_models(
@@ -624,6 +665,7 @@ def _cmd_models(args: argparse.Namespace) -> int:
                 data_root=args.data_root,
                 model_cache_dir=args.cache_dir,
                 run_dry_run=not args.no_dry_run,
+                allow_pickle_weights=bool(getattr(args, "allow_pickle_weights", False)),
             )
         if args.json:
             _emit_json(ver_res.to_dict())
@@ -957,6 +999,9 @@ def _cmd_ui(args: argparse.Namespace) -> int:
         open_browser=open_browser,
         data_root=getattr(args, "data_root", None),
         cache_dir=getattr(args, "cache_dir", None),
+        allow_lan=bool(getattr(args, "insecure_lan", False)),
+        auth_token=getattr(args, "auth_token", None),
+        no_auth=bool(getattr(args, "no_auth", False)),
     )
     return 0
 

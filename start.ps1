@@ -5,6 +5,9 @@ param(
     [switch]$NoBrowser,
     [switch]$Browser,
     [switch]$NoBootstrap,
+    [switch]$NoAuth,
+    [switch]$InsecureLan,
+    [string]$AuthToken = "",
     [switch]$Help
 )
 
@@ -13,7 +16,7 @@ param(
 $ErrorActionPreference = "Continue"
 
 if ($Help) {
-    Write-Host "Usage: .\start.ps1 [-Port 7860] [-HostAddress 127.0.0.1] [-Browser|-NoBrowser] [-NoBootstrap]"
+    Write-Host "Usage: .\start.ps1 [-Port 7860] [-HostAddress 127.0.0.1] [-Browser|-NoBrowser] [-NoBootstrap] [-NoAuth] [-AuthToken TOKEN] [-InsecureLan]"
     Write-Host "  Tip: Run .\start.bat in VS Code (PowerShell or CMD) or double-click start.bat to bypass ExecutionPolicy automatically."
     exit 0
 }
@@ -163,6 +166,15 @@ if ($NoBrowser) {
     $UiArgs += "--no-browser"
 } else {
     $UiArgs += "--browser"
+}
+if ($NoAuth) {
+    $UiArgs += "--no-auth"
+}
+if ($InsecureLan) {
+    $UiArgs += "--insecure-lan"
+}
+if ($AuthToken) {
+    $UiArgs += @("--auth-token", $AuthToken)
 }
 
 Write-Host "Starting LaunderLab local interface on http://${HostAddress}:${Port} ..." -ForegroundColor Green

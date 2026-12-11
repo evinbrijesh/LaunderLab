@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import html
+import ipaddress
 import math
+import os
+import secrets
 import shutil
 import threading
 from pathlib import Path
@@ -1163,6 +1166,11 @@ def build_app(
                         "Export validated models to a portable archive (`.tar.zst` or `.tar.gz`), "
                         "transfer via USB or external storage, and import offline on another machine with zero network access.\n\n"
                         "> **Environment warning:** Copying model files transfers weights and configs only — it does **not** install Python, PyTorch, or CUDA dependencies on the target computer. Always set up the target machine's local `.venv` cleanly (`./start.sh`)."
+                    )
+                    transfer_allow_pickle_cb = gr.Checkbox(
+                        label="Allow unsafe legacy .bin pickle weights (security risk — opt in only for trusted bundles)",
+                        value=False,
+                        info="Only .safetensors weights are permitted by default because PyTorch .bin files can execute arbitrary code when loaded.",
                     )
                     with gr.Row():
                         with gr.Column():
@@ -2465,6 +2473,7 @@ def build_app(
             return str(manual_path or "").strip()
 
         def _settings_verify_cached_offline(
+            allow_pickle: bool,
             cur_settings_dict: dict[str, Any],
             mode: str,
             profile_id: str,
@@ -2475,6 +2484,7 @@ def build_app(
                     data_root=cur_settings.data_root,
                     model_cache_dir=cur_settings.model_cache_dir,
                     run_dry_run=True,
+                    allow_pickle_weights=bool(allow_pickle),
                     registry=reg,
                 )
                 md = (
@@ -2502,13 +2512,14 @@ def build_app(
 
         verify_cached_offline_btn.click(
             fn=_settings_verify_cached_offline,
-            inputs=[settings_state, mode_radio, profile_dd],
+            inputs=[transfer_allow_pickle_cb, settings_state, mode_radio, profile_dd],
             outputs=[models_action_tb, transfer_result_md, transfer_results_df, *_overview_outputs],
         )
 
         def _settings_check_export_plan(
             selected_profiles: list[str],
             dest_path: str,
+            allow_pickle: bool,
             cur_settings_dict: dict[str, Any],
         ):
             cur_settings = AppSettings.from_dict(cur_settings_dict)
@@ -2521,6 +2532,7 @@ def build_app(
                     data_root=cur_settings.data_root,
                     model_cache_dir=cur_settings.model_cache_dir,
                     require_validated=True,
+                    allow_pickle_weights=bool(allow_pickle),
                     registry=reg,
                 )
                 lines = [
@@ -2540,13 +2552,14 @@ def build_app(
 
         export_estimate_btn.click(
             fn=_settings_check_export_plan,
-            inputs=[export_profiles_cbg, export_dest_tb, settings_state],
+            inputs=[export_profiles_cbg, export_dest_tb, transfer_allow_pickle_cb, settings_state],
             outputs=[export_plan_md],
         )
 
         def _settings_export_bundle(
             selected_profiles: list[str],
             dest_path: str,
+            allow_pickle: bool,
             cur_settings_dict: dict[str, Any],
         ):
             cur_settings = AppSettings.from_dict(cur_settings_dict)
@@ -2561,6 +2574,7 @@ def build_app(
                     model_cache_dir=cur_settings.model_cache_dir,
                     require_validated=True,
                     auto_confirm=True,
+                    allow_pickle_weights=bool(allow_pickle),
                     registry=reg,
                 )
                 plan_md = (
@@ -2582,13 +2596,14 @@ def build_app(
 
         export_bundle_btn.click(
             fn=_settings_export_bundle,
-            inputs=[export_profiles_cbg, export_dest_tb, settings_state],
+            inputs=[export_profiles_cbg, export_dest_tb, transfer_allow_pickle_cb, settings_state],
             outputs=[models_action_tb, export_plan_md, export_download_file],
         )
 
         def _settings_verify_bundle_archive(
             uploaded_file: Any,
             manual_path: str,
+            allow_pickle: bool,
             cur_settings_dict: dict[str, Any],
         ):
             cur_settings = AppSettings.from_dict(cur_settings_dict)
@@ -2601,6 +2616,7 @@ def build_app(
                     target,
                     data_root=cur_settings.data_root,
                     model_cache_dir=cur_settings.model_cache_dir,
+                    allow_pickle_weights=bool(allow_pickle),
                     registry=reg,
                 )
                 paths = resolve_storage_paths(
@@ -2625,7 +2641,7 @@ def build_app(
 
         verify_bundle_btn.click(
             fn=_settings_verify_bundle_archive,
-            inputs=[import_bundle_file, import_bundle_path_tb, settings_state],
+            inputs=[import_bundle_file, import_bundle_path_tb, transfer_allow_pickle_cb, settings_state],
             outputs=[models_action_tb, transfer_result_md, transfer_results_df],
         )
 
@@ -2634,6 +2650,7 @@ def build_app(
             manual_path: str,
             conflict_policy: str,
             run_dry_run: bool,
+            allow_pickle: bool,
             cur_settings_dict: dict[str, Any],
             mode: str,
             profile_id: str,
@@ -2655,6 +2672,7 @@ def build_app(
                     model_cache_dir=cur_settings.model_cache_dir,
                     conflict_policy=conflict_policy,
                     run_dry_run=bool(run_dry_run),
+                    allow_pickle_weights=bool(allow_pickle),
                     registry=reg,
                 )
                 lines = [
@@ -2689,6 +2707,7 @@ def build_app(
                 import_bundle_path_tb,
                 import_conflict_dd,
                 import_dry_run_cb,
+                transfer_allow_pickle_cb,
                 settings_state,
                 mode_radio,
                 profile_dd,
@@ -2768,6 +2787,16 @@ def build_app(
     return demo
 
 
+def _is_loopback_host(host: str) -> bool:
+    normalized = host.strip().lower()
+    if normalized in {"localhost", "localhost.localdomain"}:
+        return True
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
+
+
 def launch_app(
     *,
     server_name: str = "127.0.0.1",
@@ -2776,9 +2805,34 @@ def launch_app(
     open_browser: bool = False,
     data_root: str | None = None,
     cache_dir: str | None = None,
+    allow_lan: bool = False,
+    auth_token: str | None = None,
+    no_auth: bool = False,
 ) -> tuple[Any, str, str]:
     """Launch the local Gradio interface (127.0.0.1 by default, share=False)."""
     import socket
+    import sys
+
+    is_loopback = _is_loopback_host(server_name)
+    if not is_loopback and not allow_lan:
+        raise LaunderLabError(
+            f"Refusing to bind non-loopback host '{server_name}' without --insecure-lan. "
+            "LaunderLab manages local datasets and model weights and defaults to 127.0.0.1 only."
+        )
+    if not is_loopback and no_auth:
+        raise LaunderLabError(
+            "Refusing --no-auth with a non-loopback host. Per-session authentication is required "
+            "whenever the UI is reachable beyond localhost."
+        )
+
+    auth_tuple: tuple[str, str] | None = None
+    if not no_auth:
+        resolved_token = (
+            (auth_token or "").strip()
+            or os.environ.get("LAUNDERLAB_UI_TOKEN", "").strip()
+            or secrets.token_urlsafe(16)
+        )
+        auth_tuple = ("launderlab", resolved_token)
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         try:
@@ -2802,13 +2856,33 @@ def launch_app(
     ws_path = str(Path(settings.workspace_dir).expanduser().resolve())
     Path(ws_path).mkdir(parents=True, exist_ok=True)
     app = build_app(settings=settings)
+
+    if not is_loopback:
+        print(
+            f"WARNING: Binding LaunderLab UI to non-loopback host '{server_name}' (--insecure-lan).",
+            file=sys.stderr,
+            flush=True,
+        )
+    if auth_tuple is not None:
+        print(
+            "\n============================================================\n"
+            "LaunderLab Local UI Authentication\n"
+            f"  URL:      http://{server_name}:{server_port}\n"
+            f"  Username: {auth_tuple[0]}\n"
+            f"  Password: {auth_tuple[1]}\n"
+            "(Use --no-auth on loopback if you prefer no login prompt.)\n"
+            "============================================================\n",
+            flush=True,
+        )
+
     return app.launch(
         server_name=server_name,
         server_port=server_port,
         share=False,
+        auth=auth_tuple,
         inbrowser=open_browser,
         prevent_thread_lock=prevent_thread_lock,
-        allowed_paths=[ws_path, str(paths.data_root), str(Path.cwd())],
+        allowed_paths=[ws_path, str(paths.data_root)],
         theme=UI_THEME,
         css=CUSTOM_CSS,
     )

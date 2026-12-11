@@ -29,16 +29,24 @@ while [[ $# -gt 0 ]]; do
       EXTRA_ARGS+=("--host" "$2")
       shift 2
       ;;
-    --no-browser|--browser)
+    --no-browser|--browser|--no-auth|--insecure-lan)
       EXTRA_ARGS+=("$1")
       shift
+      ;;
+    --auth-token)
+      if [[ $# -lt 2 ]]; then
+        echo "Error: --auth-token requires a token value." >&2
+        exit 2
+      fi
+      EXTRA_ARGS+=("--auth-token" "$2")
+      shift 2
       ;;
     --no-bootstrap)
       AUTO_BOOTSTRAP=0
       shift
       ;;
     -h|--help)
-      echo "Usage: ./start.sh [--port 7860] [--host 127.0.0.1] [--no-browser|--browser] [--no-bootstrap]"
+      echo "Usage: ./start.sh [--port 7860] [--host 127.0.0.1] [--no-browser|--browser] [--no-bootstrap] [--no-auth] [--auth-token TOKEN] [--insecure-lan]"
       exit 0
       ;;
     *)
