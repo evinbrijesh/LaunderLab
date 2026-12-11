@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 from launderlab.cli import main as cli_main
 from launderlab.config import AppSettings, JobConfig, PostprocessConfig
 from launderlab.dataset.manifest import load_manifest_jsonl
-from launderlab.errors import HardwareBlockedError
+from launderlab.errors import HardwareBlockedError, JobStateError, LaunderLabError
 from launderlab.hardware.capability import evaluate_profile_capability
 from launderlab.hardware.detector import SystemCapabilities
 from launderlab.jobs.manager import JobManager
@@ -812,3 +812,91 @@ def test_img2img_strength_semantics_and_s0_separation(tmp_path: Path) -> None:
         assert f"__s{strength:.2f}__" in (rec.output_filename or "")
 
     assert len(parent_ids) == 1
+
+
+def test_create_job_refuses_overwrite_and_bad_checksum_raises_job_state_error(tmp_path: Path) -> None:
+    reg = load_model_registry()
+    img_path = tmp_path / "src.png"
+    _make_sample_image(64, 64, (20, 40, 60)).save(img_path)
+    zpath = tmp_path / "input.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.write(img_path, arcname="src.png")
+
+    job_dir = tmp_path / "job_existing"
+    cfg = JobConfig(
+        input_zip=str(zpath),
+        output_dir=str(job_dir),
+        profile="sd15_vae",
+        mode="vae_encode_decode",
+        strength=0.0,
+        dtype="float32",
+        device="cpu",
+    )
+    mgr = JobManager(settings=AppSettings(workspace_dir=str(tmp_path / "ws")), registry=reg)
+    mgr.create_job(cfg, job_dir=job_dir)
+    with pytest.raises(JobStateError, match="already contains"):
+        mgr.create_job(cfg, job_dir=job_dir)
+
+    # Malformed checksums.sha256 raises JobStateError instead of raw ValueError.
+    bad_out = tmp_path / "bad_output.zip"
+    with zipfile.ZipFile(bad_out, "w") as zf:
+        for req in ("manifest.csv", "manifest.jsonl", "job_config.yaml", "README.txt", "logs/processing.log"):
+            zf.writestr(req, "")
+        zf.writestr("checksums.sha256", "not-a-valid-line-without-two-spaces\n")
+    with pytest.raises(JobStateError, match="Malformed checksums.sha256"):
+        verify_output_zip(bad_out)
+
+
+def test_gradio_launch_security_guards_host_auth_and_allowed_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import gradio as gr
+
+    from launderlab.ui.gradio_app import launch_app
+
+    monkeypatch.setenv("LAUNDERLAB_DATA_ROOT", str(tmp_path / "data"))
+    monkeypatch.setenv("LAUNDERLAB_CONFIG_DIR", str(tmp_path / "cfg"))
+
+    with pytest.raises(LaunderLabError, match="insecure-lan"):
+        launch_app(server_name="0.0.0.0", server_port=7869, prevent_thread_lock=True)
+
+    with pytest.raises(LaunderLabError, match="no-auth"):
+        launch_app(
+            server_name="0.0.0.0",
+            server_port=7869,
+            allow_lan=True,
+            no_auth=True,
+            prevent_thread_lock=True,
+        )
+
+    captured: list[dict[str, object]] = []
+
+    def _fake_blocks_launch(self, **kwargs):
+        captured.append(kwargs)
+        return (self, f"http://{kwargs['server_name']}:{kwargs['server_port']}", "")
+
+    monkeypatch.setattr(gr.Blocks, "launch", _fake_blocks_launch)
+
+    # Default loopback launch enables per-session auth and excludes Path.cwd() from allowed_paths.
+    launch_app(server_name="127.0.0.1", server_port=7869, prevent_thread_lock=True)
+    assert len(captured) == 1
+    first = captured[0]
+    assert first["share"] is False
+    auth = first["auth"]
+    assert isinstance(auth, tuple) and auth[0] == "launderlab" and len(auth[1]) >= 12
+    allowed = [str(p) for p in first["allowed_paths"]]  # type: ignore[union-attr]
+    assert str(Path.cwd()) not in allowed
+
+    # Explicit --no-auth allowed on loopback only.
+    launch_app(server_name="127.0.0.1", server_port=7869, no_auth=True, prevent_thread_lock=True)
+    assert captured[1]["auth"] is None
+
+    # LAN bind succeeds when both allow_lan=True and auth is active.
+    launch_app(
+        server_name="0.0.0.0",
+        server_port=7869,
+        allow_lan=True,
+        auth_token="team-secret",
+        prevent_thread_lock=True,
+    )
+    assert captured[2]["auth"] == ("launderlab", "team-secret")

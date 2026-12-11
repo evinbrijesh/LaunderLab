@@ -18,6 +18,7 @@ from launderlab.dataset.image_io import (
 from launderlab.dataset.lineage import derive_parent_id, format_sample_id
 from launderlab.errors import ImageValidationError
 from launderlab.models.registry import ModelProfile
+from launderlab.storage.paths import atomic_replace
 
 INPUT_MANIFEST_COLUMNS = [
     "sample_id",
@@ -162,15 +163,18 @@ def validate_zip_dataset(
     inference_steps: int = 20,
 ) -> DatasetValidationReport:
     """Extract a dataset ZIP safely and validate every image into a preflight report."""
+    skipped_incompatible: list[str] = []
     extracted, duplicate_paths, extracted_bytes = extract_zip_safely(
         zip_path,
         extract_dir,
         max_archive_size_mb=max_archive_size_mb,
         max_extracted_size_mb=max_extracted_size_mb,
+        skip_incompatible_entries=True,
+        skipped_out=skipped_incompatible,
     )
 
     archive_size = zip_path.stat().st_size
-    unsupported: list[str] = []
+    unsupported: list[str] = list(skipped_incompatible)
     corrupted: list[dict[str, str]] = []
     valid_records: list[InputImageRecord] = []
     color_counts: Counter[str] = Counter()
@@ -249,6 +253,11 @@ def validate_zip_dataset(
         inference_steps=inference_steps,
     )
 
+    if skipped_incompatible:
+        warnings.append(
+            f"Skipped {len(skipped_incompatible)} incompatible or unreadable archive entry(ies): "
+            f"{', '.join(skipped_incompatible[:5])}"
+        )
     if unsupported or corrupted:
         warnings.append(
             f"The ZIP contains {len(unsupported)} unsupported files and "
@@ -263,7 +272,7 @@ def validate_zip_dataset(
         input_zip=str(zip_path),
         archive_size_bytes=archive_size,
         extracted_size_bytes=extracted_bytes,
-        total_files=len(extracted),
+        total_files=len(extracted) + len(skipped_incompatible),
         supported_count=len(valid_records),
         skipped_count=len(unsupported),
         corrupted_count=len(corrupted),
@@ -294,7 +303,7 @@ def save_input_manifest(records: list[InputImageRecord], path: Path) -> Path:
         writer.writeheader()
         for record in records:
             writer.writerow(record.to_dict())
-    tmp.replace(path)
+    atomic_replace(tmp, path)
     return path
 
 

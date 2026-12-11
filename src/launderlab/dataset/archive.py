@@ -10,10 +10,20 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from launderlab.errors import ArchiveSafetyError, InsufficientDiskSpaceError
+from launderlab.errors import (
+    ArchiveSafetyError,
+    IncompatibleFilenameError,
+    InsufficientDiskSpaceError,
+)
 
 CHUNK_SIZE = 1024 * 1024  # 1 MiB
 MAX_BOMB_RATIO = 100
+_WINDOWS_ILLEGAL_CHARS = frozenset('<>:"|?*')
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
 
 
 @dataclass(frozen=True)
@@ -27,7 +37,9 @@ class ExtractedEntry:
 
 
 def sanitize_zip_member_path(raw_name: str) -> str:
-    """Validate and normalize a ZIP member path, rejecting traversal and absolute paths."""
+    """Validate and normalize a ZIP member path, rejecting traversal, absolute, and Windows-unsafe names."""
+    if "\x00" in raw_name:
+        raise ArchiveSafetyError(f"Rejected NUL byte in ZIP entry: '{raw_name}'.")
     normalized_slashes = raw_name.replace("\\", "/")
     if not normalized_slashes or normalized_slashes.startswith("/"):
         raise ArchiveSafetyError(f"Rejected unsafe absolute path in ZIP: '{raw_name}'.")
@@ -41,6 +53,21 @@ def sanitize_zip_member_path(raw_name: str) -> str:
     cleaned = posixpath.normpath(normalized_slashes).lstrip("./")
     if not cleaned or cleaned == "." or cleaned.startswith("..") or cleaned.startswith("/"):
         raise ArchiveSafetyError(f"Rejected unsafe normalized ZIP path: '{raw_name}'.")
+
+    for segment in PurePosixPath(cleaned).parts:
+        if any(ord(ch) < 32 or ch in _WINDOWS_ILLEGAL_CHARS for ch in segment):
+            raise IncompatibleFilenameError(
+                f"Rejected ZIP entry with control or Windows-illegal characters: '{raw_name}'."
+            )
+        if segment.endswith(" ") or segment.endswith("."):
+            raise IncompatibleFilenameError(
+                f"Rejected ZIP entry with trailing space or dot (unsafe on Windows): '{raw_name}'."
+            )
+        stem = segment.split(".", 1)[0].rstrip(" ").upper()
+        if stem in _WINDOWS_RESERVED_NAMES:
+            raise IncompatibleFilenameError(
+                f"Rejected ZIP entry with reserved Windows device name '{stem}': '{raw_name}'."
+            )
     return cleaned
 
 
@@ -66,6 +93,8 @@ def inspect_zip_archive(
     *,
     max_archive_size_mb: int = 2048,
     max_extracted_size_mb: int = 8192,
+    skip_incompatible_entries: bool = False,
+    skipped_out: list[str] | None = None,
 ) -> tuple[list[zipfile.ZipInfo], list[str], int]:
     """Validate ZIP integrity, safety constraints, and duplicate paths without extracting."""
     if not zip_path.is_file():
@@ -99,10 +128,21 @@ def inspect_zip_archive(
                 if info.is_dir():
                     # Still verify directory path does not traverse.
                     if info.filename.rstrip("/"):
-                        sanitize_zip_member_path(info.filename.rstrip("/"))
+                        try:
+                            sanitize_zip_member_path(info.filename.rstrip("/"))
+                        except IncompatibleFilenameError:
+                            if not skip_incompatible_entries:
+                                raise
                     continue
 
-                rel_path = sanitize_zip_member_path(info.filename)
+                try:
+                    rel_path = sanitize_zip_member_path(info.filename)
+                except IncompatibleFilenameError:
+                    if not skip_incompatible_entries:
+                        raise
+                    if skipped_out is not None:
+                        skipped_out.append(info.filename)
+                    continue
                 if _should_ignore_os_junk(rel_path):
                     continue
 
@@ -131,7 +171,7 @@ def inspect_zip_archive(
     except zipfile.BadZipFile as exc:
         raise ArchiveSafetyError(f"Malformed or invalid ZIP archive '{zip_path.name}': {exc}") from exc
 
-    if not entries:
+    if not entries and not (skip_incompatible_entries and skipped_out):
         raise ArchiveSafetyError(
             f"Input ZIP '{zip_path.name}' contains no extractable files."
         )
@@ -145,12 +185,16 @@ def extract_zip_safely(
     *,
     max_archive_size_mb: int = 2048,
     max_extracted_size_mb: int = 8192,
+    skip_incompatible_entries: bool = False,
+    skipped_out: list[str] | None = None,
 ) -> tuple[list[ExtractedEntry], list[str], int]:
     """Safely extract a validated ZIP into a job-specific destination directory."""
     entries, duplicate_paths, declared_total = inspect_zip_archive(
         zip_path,
         max_archive_size_mb=max_archive_size_mb,
         max_extracted_size_mb=max_extracted_size_mb,
+        skip_incompatible_entries=skip_incompatible_entries,
+        skipped_out=skipped_out,
     )
 
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -173,7 +217,13 @@ def extract_zip_safely(
         for info in entries:
             rel_path = sanitize_zip_member_path(info.filename)
             target_path = (dest_resolved / rel_path).resolve()
-            if os.path.commonpath([str(dest_resolved), str(target_path)]) != str(dest_resolved):
+            try:
+                common_root = os.path.commonpath([str(dest_resolved), str(target_path)])
+            except ValueError as exc:
+                raise ArchiveSafetyError(
+                    f"Resolved extraction path cannot share a root with workspace for '{rel_path}': {exc}"
+                ) from exc
+            if common_root != str(dest_resolved):
                 raise ArchiveSafetyError(
                     f"Resolved extraction path escapes workspace for '{rel_path}'."
                 )
@@ -195,6 +245,10 @@ def extract_zip_safely(
                 raise
             except (zipfile.BadZipFile, RuntimeError, OSError, EOFError, ValueError) as exc:
                 target_path.unlink(missing_ok=True)
+                if skip_incompatible_entries:
+                    if skipped_out is not None:
+                        skipped_out.append(rel_path)
+                    continue
                 raise ArchiveSafetyError(
                     f"Failed extracting '{rel_path}' from ZIP: {exc}"
                 ) from exc

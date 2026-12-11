@@ -19,9 +19,11 @@ from launderlab.dataset.image_io import (
     restore_from_model,
     save_image_atomic,
 )
+from launderlab.dataset.validator import validate_zip_dataset
 from launderlab.errors import (
     ArchiveSafetyError,
     ImageValidationError,
+    IncompatibleFilenameError,
     InsufficientDiskSpaceError,
 )
 
@@ -127,3 +129,48 @@ def test_padding_unpadding_roundtrip_and_atomic_save(tmp_path: Path) -> None:
     save_image_atomic(restored, target, output_format="png")
     assert target.is_file()
     assert not target.with_name(".out.png.tmp").exists()
+
+
+def test_windows_unsafe_zip_names_rejected_and_isolated_in_dataset_validation(tmp_path: Path) -> None:
+    # Security attacks still raise base ArchiveSafetyError cleanly.
+    for security_bad in ("../escape.png", "C:\\temp\\bad.png", "/abs/bad.png", "nul\x00byte.png"):
+        with pytest.raises(ArchiveSafetyError) as exc_info:
+            sanitize_zip_member_path(security_bad)
+        assert not isinstance(exc_info.value, IncompatibleFilenameError)
+
+    # Windows-incompatible filenames raise IncompatibleFilenameError (subclass of ArchiveSafetyError).
+    for win_bad in (
+        "bad:colon.png",
+        "dir/a<b.png",
+        "dir/nul.png",
+        "CON/photo.jpg",
+        "trailing_dir /photo.png",
+        "photo.png ",
+        "nested./photo.png",
+        "photo.png.",
+    ):
+        with pytest.raises(IncompatibleFilenameError):
+            sanitize_zip_member_path(win_bad)
+
+    # validate_zip_dataset skips Windows-unsafe filenames without aborting valid images in the ZIP.
+    good_img = tmp_path / "good.png"
+    Image.new("RGB", (64, 64), (10, 20, 30)).save(good_img)
+    mixed_zip = tmp_path / "mixed_win_names.zip"
+    with zipfile.ZipFile(mixed_zip, "w") as zf:
+        zf.write(good_img, arcname="good.png")
+        zf.writestr("nul.png", good_img.read_bytes())
+        zf.writestr("bad:file.png", good_img.read_bytes())
+
+    report = validate_zip_dataset(mixed_zip, tmp_path / "extract_ok")
+    assert report.supported_count == 1
+    assert report.skipped_count == 2
+    assert "nul.png" in report.unsupported_files
+    assert "bad:file.png" in report.unsupported_files
+
+    # Path traversal inside dataset ZIP MUST still abort validation loudly.
+    bad_zip = tmp_path / "evil_escape.zip"
+    with zipfile.ZipFile(bad_zip, "w") as zf:
+        zf.write(good_img, arcname="good.png")
+        zf.writestr("../escape.png", b"evil")
+    with pytest.raises(ArchiveSafetyError, match="traversal"):
+        validate_zip_dataset(bad_zip, tmp_path / "extract_evil")

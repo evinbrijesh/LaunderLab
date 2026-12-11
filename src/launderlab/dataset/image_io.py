@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -24,6 +25,7 @@ FORMAT_ALIASES = {
     "jpeg": "JPEG",
     "webp": "WEBP",
 }
+_IMAGE_PIXELS_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -98,51 +100,52 @@ def load_and_normalize_image(
     if not path.is_file():
         raise ImageValidationError(f"Image file does not exist: {path}")
 
-    previous_limit = Image.MAX_IMAGE_PIXELS
-    Image.MAX_IMAGE_PIXELS = max_pixels
-    try:
-        with Image.open(path) as raw_img:
-            raw_format = (raw_img.format or path.suffix.lstrip(".") or "UNKNOWN").upper()
-            raw_mode = raw_img.mode
-            if raw_mode in UNSUPPORTED_BIT_DEPTH_MODES or raw_mode not in ALLOWED_PIL_MODES:
-                raise ImageValidationError(
-                    f"Unsupported pixel mode / bit depth '{raw_mode}' in {path.name}."
-                )
+    with _IMAGE_PIXELS_LOCK:
+        previous_limit = Image.MAX_IMAGE_PIXELS
+        Image.MAX_IMAGE_PIXELS = max_pixels
+        try:
+            with Image.open(path) as raw_img:
+                raw_format = (raw_img.format or path.suffix.lstrip(".") or "UNKNOWN").upper()
+                raw_mode = raw_img.mode
+                if raw_mode in UNSUPPORTED_BIT_DEPTH_MODES or raw_mode not in ALLOWED_PIL_MODES:
+                    raise ImageValidationError(
+                        f"Unsupported pixel mode / bit depth '{raw_mode}' in {path.name}."
+                    )
 
-            w, h = raw_img.size
-            if w <= 0 or h <= 0:
-                raise ImageValidationError(
-                    f"Invalid image dimensions {w}x{h} in {path.name}."
-                )
-            if w * h > max_pixels:
-                raise ImageValidationError(
-                    f"Image {path.name} ({w}x{h} = {w * h} px) exceeds maximum pixel limit ({max_pixels})."
-                )
+                w, h = raw_img.size
+                if w <= 0 or h <= 0:
+                    raise ImageValidationError(
+                        f"Invalid image dimensions {w}x{h} in {path.name}."
+                    )
+                if w * h > max_pixels:
+                    raise ImageValidationError(
+                        f"Image {path.name} ({w}x{h} = {w * h} px) exceeds maximum pixel limit ({max_pixels})."
+                    )
 
-            # Force full decode to detect truncated or corrupted streams.
-            raw_img.load()
-            exif_transposed = _has_non_default_exif_orientation(raw_img)
-            oriented = ImageOps.exif_transpose(raw_img)
-            rgb_img, had_alpha = _to_rgb_clean(oriented)
-            final_w, final_h = rgb_img.size
-            return rgb_img, ImageMetadata(
-                input_width=final_w,
-                input_height=final_h,
-                original_mode=raw_mode,
-                input_format=raw_format,
-                had_alpha=had_alpha,
-                exif_transposed=exif_transposed,
-            )
-    except Image.DecompressionBombError as exc:
-        raise ImageValidationError(
-            f"Image {path.name} exceeds safe decompression pixel limit: {exc}"
-        ) from exc
-    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
-        if isinstance(exc, ImageValidationError):
-            raise
-        raise ImageValidationError(f"Corrupted or unreadable image '{path.name}': {exc}") from exc
-    finally:
-        Image.MAX_IMAGE_PIXELS = previous_limit
+                # Force full decode to detect truncated or corrupted streams.
+                raw_img.load()
+                exif_transposed = _has_non_default_exif_orientation(raw_img)
+                oriented = ImageOps.exif_transpose(raw_img)
+                rgb_img, had_alpha = _to_rgb_clean(oriented)
+                final_w, final_h = rgb_img.size
+                return rgb_img, ImageMetadata(
+                    input_width=final_w,
+                    input_height=final_h,
+                    original_mode=raw_mode,
+                    input_format=raw_format,
+                    had_alpha=had_alpha,
+                    exif_transposed=exif_transposed,
+                )
+        except Image.DecompressionBombError as exc:
+            raise ImageValidationError(
+                f"Image {path.name} exceeds safe decompression pixel limit: {exc}"
+            ) from exc
+        except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+            if isinstance(exc, ImageValidationError):
+                raise
+            raise ImageValidationError(f"Corrupted or unreadable image '{path.name}': {exc}") from exc
+        finally:
+            Image.MAX_IMAGE_PIXELS = previous_limit
 
 
 def _round_up_multiple(value: int, multiple: int, minimum: int) -> int:

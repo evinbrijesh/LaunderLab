@@ -66,13 +66,16 @@ class JobManager:
         *,
         job_dir: Path | None = None,
         copy_input_zip: bool = False,
+        overwrite_existing: bool = False,
     ) -> tuple[Path, JobProgress]:
         """Initialize a new isolated job directory and initial state."""
         config.validate(registry=self.registry)
         target_dir = (job_dir or Path(config.output_dir)).expanduser().resolve()
-        if target_dir.exists() and (target_dir / "progress.json").exists():
-            # Create unique directory inside parent if output_dir wasn't an explicit unique name
-            pass
+        if target_dir.exists() and (target_dir / "progress.json").exists() and not overwrite_existing:
+            raise JobStateError(
+                f"Job directory already contains an initialized job ('{target_dir}'). "
+                f"Use 'launderlab resume --job-dir {target_dir}' to continue it or choose a new output directory."
+            )
 
         job_id = target_dir.name if target_dir.name.startswith("job_") else generate_job_id()
         for sub in ("input", "extracted", "outputs/images", "outputs/raw_images", "outputs/previews", "logs"):

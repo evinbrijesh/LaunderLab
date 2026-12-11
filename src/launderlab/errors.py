@@ -20,6 +20,10 @@ class ArchiveSafetyError(LaunderLabError):
     """Raised when an input ZIP fails security or structural checks."""
 
 
+class IncompatibleFilenameError(ArchiveSafetyError):
+    """Raised when a ZIP entry uses Windows-illegal characters or reserved device names."""
+
+
 class InsufficientDiskSpaceError(LaunderLabError):
     """Raised when free disk space is insufficient for extraction or outputs."""
 

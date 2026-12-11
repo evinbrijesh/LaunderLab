@@ -276,11 +276,24 @@ def verify_output_zip(zip_path: Path) -> PackageVerificationResult:
 
         checksums_raw = zf.read("checksums.sha256").decode("utf-8")
         checksum_map: dict[str, str] = {}
-        for line in checksums_raw.splitlines():
+        for line_no, line in enumerate(checksums_raw.splitlines(), start=1):
             if not line.strip():
                 continue
-            digest, rel_path = line.split("  ", 1)
-            checksum_map[rel_path] = digest
+            parts = line.split("  ", 1)
+            if len(parts) != 2:
+                raise JobStateError(
+                    f"Malformed checksums.sha256 line {line_no}: expected '<sha256>  <path>'."
+                )
+            digest, rel_path = parts
+            if len(digest) != 64 or not all(ch in "0123456789abcdefABCDEF" for ch in digest):
+                raise JobStateError(
+                    f"Invalid SHA-256 digest on checksums.sha256 line {line_no}: '{digest}'."
+                )
+            if not rel_path:
+                raise JobStateError(
+                    f"Missing file path on checksums.sha256 line {line_no}."
+                )
+            checksum_map[rel_path] = digest.lower()
 
         for rel_path, expected_sha in checksum_map.items():
             if rel_path not in names:
