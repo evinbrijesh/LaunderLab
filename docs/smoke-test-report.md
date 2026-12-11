@@ -56,7 +56,40 @@ Exact commands:
 - **Live SIGTERM close-and-resume (`sd15_vae`, 12 `512 × 512` images):**
   - Interrupted mid-run after `3 / 12` images (`persisted_state="running"`, stale `.lock` present), rediscovered on reopen (`3/12`), recovered stale lock on `resume`, skipped `3` hash-verified images (`resumed_skipped_count=3`), completed remaining `9`, and passed `verify-zip` (`image_count=12`, `manifest_completed_count=12`, `checksum_count=17`, `verified=True`) plus `manifest.csv` research column checks (`parent_id`, hashes, dimensions, padding, status).
 
-## 5. Pending Hardware & Checkpoint Validations
+## 5. Multi-Strength `s > 0` Img2Img Verification (SD 1.5 & SD 2.1)
+
+Executed via CLI against a 6-image heterogeneous controlled dataset ZIP (3 RGB PNG/JPG/WEBP scenes at `512 × 512`, 1 `L`-mode grayscale `512 × 512` PNG, 1 EXIF Orientation=6 `512 × 384 -> 384 × 512` JPEG, and 1 non-square `605 × 387` PNG padded to `608 × 392` and restored), with `inference_steps=20`, `scheduler=DDIMScheduler`, `seed_policy=fixed` (`job_seed=12345`), `batch_size=1`, `dtype=float16`, `device=cuda`, empty prompt/negative prompt (`""`):
+
+- **Doctor dry-runs (`512 × 512`):** `sd15_img2img` passed (`2.384 GB` peak VRAM); `sd21_img2img` passed (`2.7958 GB` peak VRAM); `sdxl_img2img` reported `experimental` and skipped dry-run (`not cached locally`).
+- **SD 1.5 sweep (`sd15_vae` `0.00` baseline + `sd15_img2img` `0.05..0.50`):**
+
+| Profile | Strength | Class Label | Mean MAE | Mean PSNR (dB) | Mean SSIM | Elapsed | ZIP Verified |
+|---|---:|---|---:|---:|---:|---:|---|
+| `sd15_vae` | `0.00` | `laundered_s0` | `1.9473` | `36.258` | `0.9742` | `6.02 s` | `True` |
+| `sd15_img2img` | `0.05` | `laundered_low` | `3.0817` | `33.849` | `0.9679` | `7.70 s` | `True` |
+| `sd15_img2img` | `0.10` | `laundered_low` | `4.2713` | `31.790` | `0.9622` | `8.47 s` | `True` |
+| `sd15_img2img` | `0.20` | `laundered_medium` | `5.8077` | `29.600` | `0.9532` | `10.65 s` | `True` |
+| `sd15_img2img` | `0.30` | `edited_stress` | `7.2720` | `27.926` | `0.9434` | `12.53 s` | `True` |
+| `sd15_img2img` | `0.50` | `edited_stress` | `11.7991` | `23.909` | `0.8975` | `15.52 s` | `True` |
+
+- **SD 2.1 sweep (`sd21_img2img` `0.05..0.50`):**
+
+| Profile | Strength | Class Label | Mean MAE | Mean PSNR (dB) | Mean SSIM | Elapsed | ZIP Verified |
+|---|---:|---|---:|---:|---:|---:|---|
+| `sd21_img2img` | `0.05` | `laundered_low` | `2.2075` | `35.706` | `0.9720` | `8.05 s` | `True` |
+| `sd21_img2img` | `0.10` | `laundered_low` | `3.7932` | `32.733` | `0.9652` | `8.98 s` | `True` |
+| `sd21_img2img` | `0.20` | `laundered_medium` | `5.6146` | `29.925` | `0.9542` | `10.02 s` | `True` |
+| `sd21_img2img` | `0.30` | `edited_stress` | `7.3213` | `27.868` | `0.9404` | `11.53 s` | `True` |
+| `sd21_img2img` | `0.50` | `edited_stress` | `12.1434` | `23.640` | `0.8879` | `14.68 s` | `True` |
+
+- **Verified invariants across all runs:**
+  - `parent_id` values matched identically across all 11 baseline/sweep runs (and custom `sd15_img2img` `s = 0.17` recording `laundered_medium`, `__s0.17__`, and snapshot `checkpoint_revision=451f4fe16113bff5a5d2269ed5ad43b0592e9a14`).
+  - `sd15_img2img` at `s = 0.05` produced distinct outputs from `sd15_vae` at `s = 0.00`.
+  - Repeated fixed-seed `sd15_img2img` (`s = 0.10`) runs produced identical output SHA-256 digests across all 6 images.
+  - Live `SIGTERM` crash recovery on `sd15_img2img` (`s = 0.10`, killed at `2/6`) resumed with `resumed_skipped_count=2`, completed `6/6`, and passed `verify-zip`.
+  - Live Gradio UI executed `sd15_img2img` at custom `s = 0.17` (`6/6`, previews rendered, `Jobs` tab auto-refreshed without manual `Refresh`, `.file-preview` row contrast verified).
+
+## 6. Pending Hardware & Checkpoint Validations
 
 - **Experimental / unbenchmarked profile:** `sdxl_img2img` (`stabilityai/stable-diffusion-xl-base-1.0`) remains experimental (`Optional`) pending live weight download and GPU benchmark.
 - **Physical hardware not present during testing:** RTX 3050 4 GB and RTX 3050 6 GB laptops. Low-VRAM capability classification, `batch_size=1` caps, and bundle recommendations for 4 GB / 6 GB GPUs are verified via unit tests, not physical laptop runs.

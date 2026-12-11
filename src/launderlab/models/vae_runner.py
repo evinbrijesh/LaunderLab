@@ -12,10 +12,35 @@ from PIL import Image
 
 from launderlab.dataset.image_io import prepare_for_model, restore_from_model
 from launderlab.errors import ConfigValidationError, ModelLoadError, OutOfMemoryError
+from launderlab.hardware.detector import inspect_model_cache_for_profile
 from launderlab.models.base import InferenceResult
 from launderlab.models.registry import ModelProfile
 
 DTYPE_NAMES = ("float16", "bfloat16", "float32")
+
+
+def resolve_snapshot_revision(
+    profile: ModelProfile,
+    explicit_revision: str | None,
+    cache_dir: str | None,
+    *configs: Any,
+) -> str | None:
+    """Resolve checkpoint revision from explicit config, Diffusers metadata, or HF cache snapshot."""
+    if explicit_revision:
+        return explicit_revision
+    for cfg in configs:
+        if cfg is None:
+            continue
+        commit = cfg.get("_commit_hash") if isinstance(cfg, dict) else getattr(cfg, "_commit_hash", None)
+        if commit:
+            return str(commit)
+    entry = inspect_model_cache_for_profile(
+        profile,
+        hub_cache_dir=Path(cache_dir).expanduser() if cache_dir else None,
+    )
+    if entry.cached and entry.snapshot_path:
+        return Path(entry.snapshot_path).name
+    return None
 
 
 def resolve_torch_dtype(dtype_name: str, device: str) -> Any:
@@ -114,8 +139,11 @@ class VaeRunner:
             self._vae = vae
             self.scaling_factor = float(getattr(vae.config, "scaling_factor", 1.0) or 1.0)
             self.shift_factor = float(getattr(vae.config, "shift_factor", 0.0) or 0.0)
-            self.resolved_revision = (
-                self.revision or getattr(vae.config, "_commit_hash", None)
+            self.resolved_revision = resolve_snapshot_revision(
+                self.profile,
+                self.revision,
+                self.cache_dir,
+                getattr(vae, "config", None),
             )
         except Exception as exc:
             if _is_oom(exc):

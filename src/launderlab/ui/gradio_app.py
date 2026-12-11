@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import math
 import threading
 from pathlib import Path
 from typing import Any
@@ -528,7 +529,12 @@ def _render_progress_html(
         eta_str = f"{eta / 60.0:.1f} min"
     else:
         eta_str = f"{eta:.1f}s"
-    cur = html.escape(current_file or "Waiting to start")
+    default_label = (
+        "Done"
+        if state in {"completed", "completed_with_errors", "cancelled", "paused"}
+        else "Waiting to start"
+    )
+    cur = html.escape(current_file or default_label)
     pill = _pill_class(state)
     return (
         "<div class='ll-card'>"
@@ -617,11 +623,16 @@ def _strength_presets_from_custom(val: float | None, mode: str) -> str:
     if mode == "vae_encode_decode":
         return "0.00 — locked for exact VAE encode–decode laundering"
     if val is None:
-        return "Enter a strength between 0.01 and 1.00"
-    if abs(float(val)) < 1e-9:
+        return "Enter a finite strength between 0.01 and 1.00"
+    if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(float(val)):
+        return "Invalid strength: enter a finite number between 0.01 and 1.00"
+    fval = float(val)
+    if abs(fval) < 1e-9:
         return "Strength 0.00 uses VAE encode–decode mode. Switch methods above."
-    band = classify_strength_band(mode, float(val))
-    return f"Selected: {float(val):.2f} ({band})"
+    if fval < 0.01 - 1e-9 or fval > 1.0 + 1e-9:
+        return f"Invalid strength ({fval:.2f}): must be between 0.01 and 1.00"
+    band = classify_strength_band(mode, fval)
+    return f"Selected: {fval:.2f} ({band})"
 
 
 def build_app(
@@ -797,8 +808,6 @@ def build_app(
                         strength_num = gr.Number(
                             label="Custom strength (0.01–1.00)",
                             value=0.10,
-                            minimum=0.01,
-                            maximum=1.0,
                             step=0.01,
                             visible=False,
                         )
@@ -823,6 +832,7 @@ def build_app(
                                     "EulerDiscreteScheduler",
                                     "DPMSolverMultistepScheduler",
                                     "PNDMScheduler",
+                                    "LMSDiscreteScheduler",
                                 ],
                                 value="DDIMScheduler",
                             )
@@ -1365,7 +1375,9 @@ def build_app(
             if mode == "vae_encode_decode":
                 return 0.0
             if preset == "Custom":
-                return float(custom_val if custom_val is not None else 0.10)
+                if custom_val is None or isinstance(custom_val, bool):
+                    return float("nan")
+                return float(custom_val)
             return float(preset)
 
         def _on_zip_uploaded(
@@ -1400,12 +1412,17 @@ def build_app(
                 from launderlab.jobs.manager import generate_job_id
 
                 job_dir = mgr.workspace_root / generate_job_id()
+                preview_strength = (
+                    strength
+                    if mode == "vae_encode_decode"
+                    else (max(0.01, min(1.0, strength)) if math.isfinite(strength) else 0.10)
+                )
                 tmp_cfg = JobConfig(
                     input_zip=str(zip_path),
                     output_dir=str(job_dir),
                     profile=profile_id,
                     mode=mode,
-                    strength=strength if mode == "vae_encode_decode" else max(0.01, strength),
+                    strength=preview_strength,
                     inference_steps=int(steps if steps is not None else 20),
                     output_format=out_fmt,
                     image_policy=image_policy,
@@ -1496,6 +1513,9 @@ def build_app(
                 id_md,
                 gr.update(visible=(mode == "vae_encode_decode")),
                 gr.update(visible=(mode == "img2img")),
+                gr.update(value="0.10"),
+                gr.update(value=0.10, visible=False),
+                _strength_presets_from_custom(0.10, mode),
                 gr.update(value=first.default_scheduler or "DDIMScheduler"),
                 gr.update(interactive=not cap.is_blocked),
                 review,
@@ -1510,6 +1530,9 @@ def build_app(
                 model_ids_md,
                 vae_strength_info,
                 img2img_strength_group,
+                strength_preset_radio,
+                strength_num,
+                strength_selected_md,
                 scheduler_dd,
                 start_btn,
                 review_summary_html,
@@ -1610,7 +1633,7 @@ def build_app(
             out_fmt: str,
             meta: dict[str, Any],
         ):
-            s_val = float(custom_s if custom_s is not None else 0.10)
+            s_val = float(custom_s) if custom_s is not None and not isinstance(custom_s, bool) and math.isfinite(float(custom_s)) else 0.10
             prof = reg.get(profile_id)
             review = _render_review_summary_html(
                 input_count=meta.get("count"),

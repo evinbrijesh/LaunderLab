@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import math
 import time
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from launderlab.dataset.image_io import prepare_for_model, restore_from_model
 from launderlab.errors import ConfigValidationError, ModelLoadError, OutOfMemoryError
 from launderlab.models.base import InferenceResult
 from launderlab.models.registry import ModelProfile
-from launderlab.models.vae_runner import _is_oom, resolve_torch_dtype
+from launderlab.models.vae_runner import _is_oom, resolve_snapshot_revision, resolve_torch_dtype
 
 
 def _build_scheduler(scheduler_name: str, existing_config: Any) -> Any:
@@ -129,12 +130,13 @@ class Img2ImgRunner:
 
             self._pipe = pipe
             cfg = getattr(pipe, "config", None)
-            self.resolved_revision = (
-                self.revision
-                or (getattr(cfg, "_commit_hash", None) if cfg is not None else None)
-                or getattr(getattr(pipe, "unet", None), "config", {}).get("_commit_hash")
-                if isinstance(getattr(getattr(pipe, "unet", None), "config", None), dict)
-                else self.revision
+            unet_cfg = getattr(getattr(pipe, "unet", None), "config", None)
+            self.resolved_revision = resolve_snapshot_revision(
+                self.profile,
+                self.revision,
+                self.cache_dir,
+                cfg,
+                unet_cfg,
             )
         except Exception as exc:
             if _is_oom(exc):
@@ -166,17 +168,26 @@ class Img2ImgRunner:
         latent_mode: str = "mean",
     ) -> InferenceResult:
         del latent_mode  # Controlled by img2img pipeline noise schedule.
-        if abs(strength) < 1e-9:
+        if isinstance(strength, bool) or not isinstance(strength, (int, float)):
+            raise ConfigValidationError(
+                f"Strength must be a finite numeric value, got {strength!r}."
+            )
+        strength_val = float(strength)
+        if not math.isfinite(strength_val):
+            raise ConfigValidationError(
+                f"Strength must be a finite number between 0.01 and 1.00, got {strength!r}."
+            )
+        if abs(strength_val) < 1e-9:
             raise ConfigValidationError(
                 "Strength 0.00 is handled by VAE encode-decode mode. "
                 "Select that mode instead of img2img."
             )
-        self.profile.supports_strengths.validate(strength, "img2img")
+        self.profile.supports_strengths.validate(strength_val, "img2img")
 
-        effective_steps = int(num_inference_steps * strength)
+        effective_steps = int(num_inference_steps * strength_val)
         if effective_steps < 1:
             raise ConfigValidationError(
-                f"With strength={strength:.2f} and inference_steps={num_inference_steps}, "
+                f"With strength={strength_val:.2f} and inference_steps={num_inference_steps}, "
                 "effective denoising steps would be 0. Increase inference_steps."
             )
 

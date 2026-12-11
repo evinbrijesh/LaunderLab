@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -59,22 +60,31 @@ class StrengthSpec:
         raise ConfigValidationError(f"Invalid supports_strengths specification: {raw!r}")
 
     def validate(self, strength: float, mode: str) -> None:
+        if isinstance(strength, bool) or not isinstance(strength, (int, float)):
+            raise ConfigValidationError(
+                f"Strength must be a finite numeric value, got {strength!r}."
+            )
+        val = float(strength)
+        if not math.isfinite(val):
+            raise ConfigValidationError(
+                f"Strength must be a finite number between 0.00 and 1.00, got {strength!r}."
+            )
         if self.exact is not None:
-            if not any(abs(strength - allowed) < 1e-6 for allowed in self.exact):
+            if not any(abs(val - allowed) < 1e-6 for allowed in self.exact):
                 allowed_str = ", ".join(f"{v:.2f}" for v in self.exact)
                 raise ConfigValidationError(
-                    f"Mode '{mode}' supports exact strength(s) [{allowed_str}], got {strength:.4f}."
+                    f"Mode '{mode}' supports exact strength(s) [{allowed_str}], got {val:.4f}."
                 )
             return
 
-        if strength == 0.0 and mode == "img2img":
+        if abs(val) < 1e-9 and mode == "img2img":
             raise ConfigValidationError(
                 "Strength 0.00 is handled by VAE encode-decode mode. "
                 "Select that mode instead of img2img."
             )
-        if strength < self.min_strength - 1e-9 or strength > self.max_strength + 1e-9:
+        if val < self.min_strength - 1e-9 or val > self.max_strength + 1e-9:
             raise ConfigValidationError(
-                f"Strength {strength:.4f} is outside the allowed range "
+                f"Strength {val:.4f} is outside the allowed range "
                 f"[{self.min_strength:.2f}, {self.max_strength:.2f}] for mode '{mode}'."
             )
 

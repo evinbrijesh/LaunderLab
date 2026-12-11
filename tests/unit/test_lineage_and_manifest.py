@@ -68,6 +68,23 @@ def test_output_naming_and_sanitization() -> None:
     )
     assert pp_name == "sample_000042__sd15_vae__s0.00__scale0p50_jpeg80.jpg"
 
+    for s_val, tag in [
+        (0.05, "s0.05"),
+        (0.10, "s0.10"),
+        (0.17, "s0.17"),
+        (0.20, "s0.20"),
+        (0.30, "s0.30"),
+        (0.50, "s0.50"),
+    ]:
+        fname = format_output_filename(
+            sample_id="sample_000001",
+            profile_id="sd15_img2img",
+            strength=s_val,
+            variant="base",
+            output_format="png",
+        )
+        assert fname == f"sample_000001__sd15_img2img__{tag}__base.png"
+
 
 def test_manifest_csv_and_jsonl_roundtrip(tmp_path: Path) -> None:
     rec = ManifestRecord(

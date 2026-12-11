@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -202,12 +203,23 @@ class JobConfig:
     def from_dict(cls, data: dict[str, Any]) -> JobConfig:
         if "input_zip" not in data or "output_dir" not in data:
             raise ConfigValidationError("Job configuration requires 'input_zip' and 'output_dir'.")
+        raw_strength = data.get("strength", 0.0)
+        if isinstance(raw_strength, bool) or raw_strength is None:
+            raise ConfigValidationError(
+                f"Strength must be a finite numeric value, got {raw_strength!r}."
+            )
+        try:
+            parsed_strength = float(raw_strength)
+        except (TypeError, ValueError) as exc:
+            raise ConfigValidationError(
+                f"Strength must be a finite numeric value, got {raw_strength!r}."
+            ) from exc
         return cls(
             input_zip=str(data["input_zip"]),
             output_dir=str(data["output_dir"]),
             profile=str(data.get("profile", "sd15_vae")),
             mode=str(data.get("mode", "vae_encode_decode")),
-            strength=float(data.get("strength", 0.0)),
+            strength=parsed_strength,
             inference_steps=int(data.get("inference_steps", 20)),
             scheduler=str(data["scheduler"]) if data.get("scheduler") is not None else None,
             seed_policy=str(data.get("seed_policy", "derived")).lower(),
@@ -246,6 +258,15 @@ class JobConfig:
         if self.mode not in {"vae_encode_decode", "img2img"}:
             raise ConfigValidationError(
                 f"Unsupported mode '{self.mode}'. Use 'vae_encode_decode' or 'img2img'."
+            )
+        if isinstance(self.strength, bool) or not isinstance(self.strength, (int, float)):
+            raise ConfigValidationError(
+                f"Strength must be a finite numeric value, got {self.strength!r}."
+            )
+        self.strength = float(self.strength)
+        if not math.isfinite(self.strength):
+            raise ConfigValidationError(
+                f"Strength must be a finite number between 0.00 and 1.00, got {self.strength!r}."
             )
         if profile.mode != self.mode:
             if self.mode == "img2img" and abs(self.strength) < 1e-9:

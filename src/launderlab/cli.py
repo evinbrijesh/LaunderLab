@@ -385,6 +385,17 @@ def _cmd_estimate(args: argparse.Namespace) -> int:
     registry = load_model_registry()
     settings = load_app_settings()
     profile = registry.get(args.profile)
+    profile.supports_strengths.validate(args.strength, profile.mode)
+    if profile.mode == "img2img":
+        if args.inference_steps < 1 or args.inference_steps > 200:
+            raise LaunderLabError(
+                f"inference_steps must be between 1 and 200 for img2img, got {args.inference_steps}."
+            )
+        if int(args.inference_steps * args.strength) < 1:
+            raise LaunderLabError(
+                f"With strength={args.strength:.2f} and inference_steps={args.inference_steps}, "
+                "effective denoising steps would be 0. Increase inference_steps."
+            )
     system = detect_system_capabilities(
         workspace_dir=settings.workspace_dir,
         registry=registry,

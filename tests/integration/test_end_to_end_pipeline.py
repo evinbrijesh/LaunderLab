@@ -702,3 +702,113 @@ def test_crash_resume_with_stale_lock_and_edge_case_zip(
     assert "alpha images/with spaces 01.png" in rel_paths
     exif_rec = next(m for m in manifest if m.original_relative_path == "exif/rotated.jpg")
     assert (exif_rec.input_width, exif_rec.input_height) == (80, 100)
+
+
+def test_img2img_strength_semantics_and_s0_separation(tmp_path: Path) -> None:
+    from launderlab.errors import ConfigValidationError
+    from launderlab.jobs.processor import _build_runner
+
+    reg = load_model_registry()
+    gpu_sys = _make_gpu_system(tmp_path)
+
+    # Confirm s=0 builds VaeRunner while s>0 builds Img2ImgRunner
+    vae_cfg = JobConfig(
+        input_zip="in.zip",
+        output_dir=str(tmp_path / "j0"),
+        profile="sd15_vae",
+        mode="vae_encode_decode",
+        strength=0.0,
+        dtype="float16",
+        device="cuda",
+    )
+    vae_cap = evaluate_profile_capability(reg.get("sd15_vae"), gpu_sys)
+    assert isinstance(_build_runner(vae_cfg, reg.get("sd15_vae"), vae_cap), VaeRunner)
+
+    i2i_prof = reg.get("sd15_img2img")
+    i2i_cap = evaluate_profile_capability(i2i_prof, gpu_sys)
+    i2i_cfg = JobConfig(
+        input_zip="in.zip",
+        output_dir=str(tmp_path / "j1"),
+        profile="sd15_img2img",
+        mode="img2img",
+        strength=0.10,
+        inference_steps=20,
+        dtype="float16",
+        device="cuda",
+    )
+    assert isinstance(_build_runner(i2i_cfg, i2i_prof, i2i_cap), Img2ImgRunner)
+
+    # Direct Img2ImgRunner rejects s=0 and NaN cleanly
+    guard_runner = Img2ImgRunner(i2i_prof, device="cpu", dtype="float32", pipeline=FakeImg2ImgPipeline())
+    sample_img = _make_sample_image(259, 197, (110, 130, 150))
+    with pytest.raises(ConfigValidationError, match="VAE encode-decode"):
+        guard_runner.run_image(sample_img, strength=0.0)
+    with pytest.raises(ConfigValidationError, match="finite"):
+        guard_runner.run_image(sample_img, strength=float("nan"))
+
+    zpath = tmp_path / "nonsquare.zip"
+    src_p = tmp_path / "rect.png"
+    sample_img.save(src_p)
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.write(src_p, arcname="aspect/rect.png")
+
+    settings = AppSettings(workspace_dir=str(tmp_path / "ws"))
+    mgr = JobManager(settings=settings, registry=reg)
+
+    bands = [
+        (0.05, "laundered_low"),
+        (0.10, "laundered_low"),
+        (0.17, "laundered_medium"),
+        (0.20, "laundered_medium"),
+        (0.30, "edited_stress"),
+        (0.50, "edited_stress"),
+    ]
+    parent_ids: set[str] = set()
+    for strength, expected_label in bands:
+        fake_pipe = FakeImg2ImgPipeline()
+        runner = Img2ImgRunner(i2i_prof, device="cpu", dtype="float32", pipeline=fake_pipe)
+        jdir = tmp_path / "ws" / f"job_s_{str(strength).replace('.', '')}"
+        cfg = JobConfig(
+            input_zip=str(zpath),
+            output_dir=str(jdir),
+            profile="sd15_img2img",
+            mode="img2img",
+            strength=strength,
+            inference_steps=20,
+            scheduler="DDIMScheduler",
+            seed_policy="fixed",
+            job_seed=777,
+            dtype="float32",
+            device="cpu",
+        )
+        mgr.create_job(cfg, job_dir=jdir)
+        mgr.validate_job(jdir, system=gpu_sys)
+        prog, pkg = mgr.run_job(jdir, system=gpu_sys, runner_override=runner)
+        assert prog.state == "completed"
+        assert pkg is not None and verify_output_zip(pkg.zip_path).verified
+        assert len(fake_pipe.calls) == 1
+        call = fake_pipe.calls[0]
+        assert call["prompt"] == ""
+        assert call["negative_prompt"] == ""
+        assert call["strength"] == pytest.approx(strength)
+        assert call["steps"] == 20
+        assert call["seed"] == 777
+        assert call["size"] == (264, 200)
+
+        recs = load_manifest_jsonl(jdir / "manifest.jsonl")
+        assert len(recs) == 1
+        rec = recs[0]
+        parent_ids.add(rec.parent_id)
+        assert rec.class_label == expected_label
+        assert rec.mode == "img2img"
+        assert rec.strength == pytest.approx(strength)
+        assert rec.num_inference_steps == 20
+        assert rec.scheduler == "DDIMScheduler"
+        assert rec.prompt == ""
+        assert rec.negative_prompt == ""
+        assert rec.seed == 777
+        assert rec.input_width == 259 and rec.input_height == 197
+        assert rec.processed_width == 264 and rec.processed_height == 200
+        assert f"__s{strength:.2f}__" in (rec.output_filename or "")
+
+    assert len(parent_ids) == 1
