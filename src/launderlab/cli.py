@@ -12,7 +12,7 @@ from typing import Any
 from launderlab import __version__
 from launderlab.config import JobConfig, PostprocessConfig, load_app_settings, load_job_config
 from launderlab.dataset.validator import estimate_processing_seconds, validate_zip_dataset
-from launderlab.errors import LaunderLabError
+from launderlab.errors import ConfigValidationError, LaunderLabError
 from launderlab.hardware.capability import evaluate_all_profiles, evaluate_profile_capability
 from launderlab.hardware.detector import detect_system_capabilities
 from launderlab.hardware.dry_run import run_profile_dry_run
@@ -22,6 +22,13 @@ from launderlab.logging_config import configure_root_logging
 from launderlab.models.registry import load_model_registry
 from launderlab.packaging.output_zip import verify_output_zip
 from launderlab.setup.first_run import execute_setup_wizard
+from launderlab.setup.offline_bundle import (
+    BundleExportPlan,
+    export_model_bundle,
+    import_model_bundle,
+    verify_cached_models,
+    verify_model_bundle,
+)
 from launderlab.startup_service import run_startup_checks
 from launderlab.storage.cleanup import reset_application_data
 from launderlab.storage.paths import resolve_storage_paths
@@ -87,6 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     # doctor
     doctor_p = subparsers.add_parser("doctor", help="Inspect hardware, storage, and model capabilities.")
     doctor_p.add_argument("--workspace", default=None, help="Jobs workspace directory to inspect.")
+    doctor_p.add_argument("--cache-dir", default=None, help="Override persistent model cache directory.")
     doctor_p.add_argument("--dry-run", action="store_true", help="Run synthetic dry-run on cached profiles.")
     doctor_p.add_argument("--profile", default=None, help="Limit dry-run to a specific profile ID.")
     doctor_p.add_argument("--allow-download", action="store_true", help="Allow downloading weights during dry-run.")
@@ -95,8 +103,104 @@ def build_parser() -> argparse.ArgumentParser:
     # list-models
     models_p = subparsers.add_parser("list-models", help="List configured model profiles, readiness, and status.")
     models_p.add_argument("--workspace", default=None, help="Jobs workspace directory.")
+    models_p.add_argument("--cache-dir", default=None, help="Override persistent model cache directory.")
     models_p.add_argument("--mode", choices=["vae_encode_decode", "img2img"], default=None)
     _add_common_flags(models_p)
+
+    # models (offline model bundle management)
+    m_root = subparsers.add_parser(
+        "models",
+        help="List, export, import offline, and verify Stable Diffusion model bundles.",
+        description=(
+            "Manage local and offline portable Stable Diffusion model bundles.\n\n"
+            "Examples:\n"
+            "  python -m launderlab models list\n"
+            "  python -m launderlab models export --profiles sd15_vae,sd15_img2img --output launderlab_models_sd15.tar.zst\n"
+            "  python -m launderlab models import --input launderlab_models_sd15.tar.zst --offline\n"
+            "  python -m launderlab models verify\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    m_sub = m_root.add_subparsers(dest="models_action", required=True)
+
+    m_list = m_sub.add_parser("list", help="List configured model profiles, readiness, and cache location.")
+    m_list.add_argument("--workspace", default=None, help="Persistent data root or jobs workspace.")
+    m_list.add_argument("--cache-dir", default=None, help="Override persistent model cache directory.")
+    m_list.add_argument("--mode", choices=["vae_encode_decode", "img2img"], default=None)
+    _add_common_flags(m_list)
+
+    m_exp = m_sub.add_parser(
+        "export",
+        help="Export downloaded and validated model profiles into a portable offline bundle (.tar.zst or .tar.gz).",
+    )
+    m_exp.add_argument(
+        "--profiles",
+        nargs="+",
+        required=True,
+        help="Comma-separated or space-separated profile IDs (e.g. sd15_vae,sd15_img2img).",
+    )
+    m_exp.add_argument(
+        "--output",
+        required=True,
+        help="Destination archive path (.tar.zst preferred, .tar.gz fallback supported).",
+    )
+    m_exp.add_argument("--data-root", default=None, help="Persistent LaunderLab data directory.")
+    m_exp.add_argument("--cache-dir", default=None, help="Source Hugging Face model cache directory.")
+    m_exp.add_argument("--yes", action="store_true", help="Skip confirmation prompt before writing archive.")
+    _add_common_flags(m_exp)
+
+    m_imp = m_sub.add_parser(
+        "import",
+        help="Verify and install an offline model bundle into the persistent cache with zero network access.",
+    )
+    m_imp.add_argument("--input", required=True, help="Path to portable bundle archive (.tar.zst or .tar.gz).")
+    m_imp.add_argument(
+        "--offline",
+        action="store_true",
+        default=True,
+        help="Enforce strict offline Hugging Face / Diffusers mode (always enabled during bundle import).",
+    )
+    m_imp.add_argument("--data-root", default=None, help="Persistent LaunderLab data directory.")
+    m_imp.add_argument("--cache-dir", default=None, help="Destination Hugging Face model cache directory.")
+    m_imp.add_argument("--replace", action="store_true", help="Replace existing cached files/revisions if present.")
+    m_imp.add_argument("--keep-existing", action="store_true", help="Keep already-cached files and verify them.")
+    m_imp.add_argument(
+        "--install-alongside",
+        action="store_true",
+        help="Install differing bundle revisions alongside existing snapshot revisions when possible.",
+    )
+    m_imp.add_argument("--yes", action="store_true", help="Accept non-destructive defaults without prompting.")
+    m_imp.add_argument(
+        "--no-dry-run",
+        action="store_true",
+        help="Skip hardware dry-run validation after offline loadability check.",
+    )
+    _add_common_flags(m_imp)
+
+    m_ver = m_sub.add_parser(
+        "verify",
+        help="Verify locally cached models offline, or verify an exported offline model bundle archive.",
+    )
+    m_ver.add_argument(
+        "--input",
+        dest="archive_path",
+        default=None,
+        help="Optional portable bundle archive path to verify instead of the local cache.",
+    )
+    m_ver.add_argument(
+        "--profiles",
+        nargs="*",
+        default=None,
+        help="Optional profile IDs when verifying the local cache.",
+    )
+    m_ver.add_argument("--data-root", default=None, help="Persistent LaunderLab data directory.")
+    m_ver.add_argument("--cache-dir", default=None, help="Hugging Face model cache directory.")
+    m_ver.add_argument(
+        "--no-dry-run",
+        action="store_true",
+        help="Skip hardware dry-run when verifying the local cache.",
+    )
+    _add_common_flags(m_ver)
 
     # validate
     val_p = subparsers.add_parser("validate", help="Safely inspect and validate an input dataset ZIP.")
@@ -137,6 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
     proc_p.add_argument("--pp-jpeg-quality", type=int, default=None)
     proc_p.add_argument("--pp-blur-radius", type=float, default=None)
     proc_p.add_argument("--pp-format", default=None)
+    proc_p.add_argument("--cache-dir", default=None, help="Override persistent model cache directory.")
     proc_p.add_argument("--no-package", action="store_true", help="Skip automatic output ZIP packaging.")
     _add_common_flags(proc_p)
 
@@ -169,6 +274,8 @@ def build_parser() -> argparse.ArgumentParser:
     ui_p = subparsers.add_parser("ui", help="Launch the local Gradio interface (127.0.0.1).")
     ui_p.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1).")
     ui_p.add_argument("--port", type=int, default=7860, help="Bind port (default 7860).")
+    ui_p.add_argument("--data-root", default=None, help="Override persistent data root directory.")
+    ui_p.add_argument("--cache-dir", default=None, help="Override persistent model cache directory.")
     ui_p.add_argument(
         "--no-browser",
         action="store_true",
@@ -232,9 +339,11 @@ def _cmd_setup(args: argparse.Namespace) -> int:
 def _cmd_doctor(args: argparse.Namespace) -> int:
     registry = load_model_registry()
     ws = Path(args.workspace).expanduser().resolve() if args.workspace else None
+    cache_dir = getattr(args, "cache_dir", None)
     overview = run_startup_checks(
         registry=registry,
         data_root=ws,
+        model_cache_dir=cache_dir,
         workspace_override=ws,
     )
     paths = overview.paths
@@ -290,6 +399,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     print(f"Data Root:     {paths.data_root}")
     print(f"Model Cache:   {paths.model_cache_dir}")
     print(f"Jobs Dir:      {system.workspace_path} (writable={system.workspace_writable}, free={system.disk_free_gb} GB)")
+    print(f"Outputs Dir:   {paths.outputs_dir}")
     print(f"Setup Status:  {'Completed' if not startup.needs_first_run_setup else 'Pending first-run setup'}")
     if startup.unfinished_jobs:
         print(f"Unfinished:    {len(startup.unfinished_jobs)} incomplete job(s) found in {paths.jobs_dir}")
@@ -312,33 +422,57 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_profile_args(raw_profiles: list[str] | None) -> list[str]:
+    if not raw_profiles:
+        return []
+    out: list[str] = []
+    for item in raw_profiles:
+        for part in str(item).split(","):
+            cleaned = part.strip()
+            if cleaned and cleaned not in out:
+                out.append(cleaned)
+    return out
+
+
 def _cmd_list_models(args: argparse.Namespace) -> int:
     registry = load_model_registry()
-    ws = Path(args.workspace).expanduser().resolve() if args.workspace else None
+    ws = Path(args.workspace).expanduser().resolve() if getattr(args, "workspace", None) else None
+    cache_dir = getattr(args, "cache_dir", None)
     overview = run_startup_checks(
         registry=registry,
         data_root=ws,
+        model_cache_dir=cache_dir,
         workspace_override=ws,
     )
     startup = overview.startup
     caps = overview.capabilities
     bundle = overview.bundle
-    profiles = registry.list_profiles(mode=args.mode)
+    profiles = registry.list_profiles(mode=getattr(args, "mode", None))
 
     if args.json:
-        _emit_json(
-            [
+        rows = [
+            {
+                "profile": p.to_dict(),
+                "capability": caps[p.id].to_dict(),
+                "cache": startup.model_records[p.id].to_dict(),
+                "recommendation": bundle.recommendations_by_profile.get(p.id),
+                "model_cache_dir": str(overview.paths.model_cache_dir),
+            }
+            for p in profiles
+        ]
+        if getattr(args, "command", "") == "list-models":
+            _emit_json(rows)
+        else:
+            _emit_json(
                 {
-                    "profile": p.to_dict(),
-                    "capability": caps[p.id].to_dict(),
-                    "cache": startup.model_records[p.id].to_dict(),
-                    "recommendation": bundle.recommendations_by_profile.get(p.id),
+                    "data_root": str(overview.paths.data_root),
+                    "model_cache_dir": str(overview.paths.model_cache_dir),
+                    "models": rows,
                 }
-                for p in profiles
-            ]
-        )
+            )
         return 0
 
+    print(f"Model Cache: {overview.paths.model_cache_dir}")
     for p in profiles:
         cap = caps[p.id]
         rec = startup.model_records[p.id]
@@ -346,10 +480,181 @@ def _cmd_list_models(args: argparse.Namespace) -> int:
         print(
             f"  hardware={cap.status} | readiness={rec.status_label} | "
             f"downloaded={rec.downloaded} | cached={rec.cached} | loadable={rec.loadable} | "
-            f"validated={rec.runtime_validated} | approx_dl={p.approx_download_size_gb:.2f}GB"
+            f"validated={rec.runtime_validated} | rev={rec.revision or '-'} | approx_dl={p.approx_download_size_gb:.2f}GB"
         )
         print(f"  reason: {cap.reason}")
     return 0
+
+
+def _confirm_export_cli(plan: BundleExportPlan) -> bool:
+    print("LaunderLab Offline Model Export Plan")
+    print("====================================")
+    print(f"Source cache:    {plan.source_cache_dir}")
+    print(f"Destination:     {plan.destination_path} (format={plan.archive_format})")
+    print(f"Total files:     {plan.total_files}")
+    print(f"Payload size:    {plan.total_payload_bytes / (1024**3):.2f} GB ({plan.total_payload_bytes:,} bytes)")
+    print(f"Free disk space: {plan.available_disk_bytes / (1024**3):.2f} GB")
+    print("Profiles:")
+    for item in plan.items:
+        print(
+            f"  - {item.profile.id} | rev={item.revision} | "
+            f"files={len(item.required_files)} | size={item.total_bytes / (1024**3):.2f} GB"
+        )
+    if not sys.stdin.isatty():
+        return False
+    reply = input("Proceed with export? [y/N]: ").strip().lower()
+    return reply in {"y", "yes"}
+
+
+def _cli_conflict_resolver(profile_id: str, existing_rev: str | None, bundle_rev: str) -> str:
+    print(f"\nConflict detected: '{profile_id}' is already cached.")
+    print(f"  Existing revision: {existing_rev or 'unknown'}")
+    print(f"  Bundle revision:   {bundle_rev}")
+    if existing_rev == bundle_rev:
+        reply = input("Choose [k]eep existing, [v]erify existing, [r]eplace, or [c]ancel [k]: ").strip().lower()
+        if reply in {"", "k", "keep", "v", "verify"}:
+            return "keep"
+        if reply in {"r", "replace"}:
+            return "replace"
+        return "cancel"
+    print("  WARNING: Replacing a different revision may affect reproducibility.")
+    reply = input("Choose [k]eep existing, [a]install alongside, [r]eplace, or [c]ancel [k]: ").strip().lower()
+    if reply in {"", "k", "keep"}:
+        return "keep"
+    if reply in {"a", "alongside"}:
+        return "alongside"
+    if reply in {"r", "replace"}:
+        return "replace"
+    return "cancel"
+
+
+def _cmd_models(args: argparse.Namespace) -> int:
+    action = args.models_action
+    if action == "list":
+        return _cmd_list_models(args)
+
+    if action == "export":
+        profiles = _parse_profile_args(args.profiles)
+        if not profiles:
+            raise ConfigValidationError("Specify at least one profile ID via --profiles.")
+        result = export_model_bundle(
+            profiles,
+            args.output,
+            data_root=args.data_root,
+            model_cache_dir=args.cache_dir,
+            require_validated=True,
+            auto_confirm=bool(args.yes),
+            confirm_callback=None if args.json else _confirm_export_cli,
+        )
+        if args.json:
+            _emit_json(result.to_dict())
+            return 0
+        print("\nOffline model bundle exported.")
+        print(f"Archive:     {result.archive_path} ({result.archive_size_bytes / (1024**3):.2f} GB)")
+        print(f"Format:      {result.archive_format}")
+        print(f"Files:       {result.total_files}")
+        print(f"SHA-256:     {result.archive_sha256}")
+        print(f"Checksum:    {result.sidecar_sha256_path}")
+        print(f"Profiles:    {', '.join(p.profile_id for p in result.manifest.profiles)}")
+        return 0
+
+    if action == "import":
+        chosen_flags = [
+            name
+            for name, flag in (
+                ("replace", args.replace),
+                ("keep", args.keep_existing),
+                ("alongside", args.install_alongside),
+            )
+            if flag
+        ]
+        if len(chosen_flags) > 1:
+            raise ConfigValidationError(
+                "Pass at most one of --replace, --keep-existing, or --install-alongside."
+            )
+        policy = chosen_flags[0] if chosen_flags else "ask"
+        resolver = None
+        if policy == "ask" and not args.yes and not args.json and sys.stdin.isatty():
+            resolver = _cli_conflict_resolver
+        imp_res = import_model_bundle(
+            args.input,
+            data_root=args.data_root,
+            model_cache_dir=args.cache_dir,
+            conflict_policy=policy,
+            conflict_resolver=resolver,
+            run_dry_run=not args.no_dry_run,
+        )
+        if args.json:
+            _emit_json(imp_res.to_dict())
+            return 0 if all(r.final_status != "Failed" for r in imp_res.results) else 2
+
+        print("Offline model bundle verified.")
+        print(f"\nIncluded profiles: {', '.join(imp_res.included_profiles)}")
+        print(f"Files:             {imp_res.file_count}")
+        print(f"Archive size:      {imp_res.archive_size_bytes / (1024**3):.2f} GB")
+        print(f"Destination:       {imp_res.destination_cache_dir}")
+        print(f"Hardware:          {imp_res.hardware_gpu or 'CPU only'} (VRAM={imp_res.hardware_vram_gb or 0.0} GB)")
+        print("\nResults:")
+        for row in imp_res.results:
+            vram_txt = f", peak_vram={row.peak_vram_gb} GB" if row.peak_vram_gb is not None else ""
+            print(
+                f"  - {row.profile_id}: {row.final_status} "
+                f"(files_verified={row.files_verified}, loadable={row.loadable}, "
+                f"validated={row.runtime_validated}{vram_txt}) -> {row.reason}"
+            )
+        for pid in imp_res.not_included_profiles:
+            print(f"  - {pid}: not included")
+        for warn in imp_res.warnings:
+            print(f"  Warning: {warn}")
+        print("\nImport complete.")
+        print("No internet connection was required.")
+        print("Note: Model bundles contain weights/configs only; target machines still need local Python, PyTorch, and CUDA dependencies.")
+        return 0 if all(r.final_status != "Failed" for r in imp_res.results) else 2
+
+    if action == "verify":
+        if args.archive_path:
+            ver_res = verify_model_bundle(
+                args.archive_path,
+                data_root=args.data_root,
+                model_cache_dir=args.cache_dir,
+            )
+        else:
+            ver_res = verify_cached_models(
+                profile_ids=_parse_profile_args(args.profiles) or None,
+                data_root=args.data_root,
+                model_cache_dir=args.cache_dir,
+                run_dry_run=not args.no_dry_run,
+            )
+        if args.json:
+            _emit_json(ver_res.to_dict())
+            return 0 if ver_res.verified else 2
+
+        if ver_res.mode == "archive":
+            print(f"Archive verified: {ver_res.archive_path}")
+            print(f"Archive SHA-256:  {ver_res.archive_sha256}")
+            print(f"Files verified:   {ver_res.file_count}")
+            for row in ver_res.results:
+                print(
+                    f"  - {row.profile_id}: {row.final_status} "
+                    f"(rev={row.revision}, files_verified={row.files_verified}, "
+                    f"hardware_compatible={row.hardware_compatible}) -> {row.reason}"
+                )
+        else:
+            print(f"Offline Model Cache Verification ({ver_res.destination_cache_dir})")
+            for row in ver_res.results:
+                print(
+                    f"  - {row.profile_id}: {row.final_status} "
+                    f"(downloaded={row.downloaded}, cached={row.cached}, "
+                    f"loadable={row.loadable}, validated={row.runtime_validated}) -> {row.reason}"
+                )
+        if ver_res.errors:
+            print("\nVerification errors:")
+            for err in ver_res.errors:
+                print(f"  * {err}")
+            return 2
+        return 0
+
+    raise ConfigValidationError(f"Unsupported models action '{action}'.")
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
@@ -517,7 +822,10 @@ def _print_progress_line(event: ProgressEvent) -> None:
 
 def _cmd_process(args: argparse.Namespace) -> int:
     cfg = _build_config_from_process_args(args)
-    manager = JobManager()
+    settings = load_app_settings()
+    if getattr(args, "cache_dir", None):
+        settings.model_cache_dir = str(Path(args.cache_dir).expanduser().resolve())
+    manager = JobManager(settings=settings)
     job_dir, _ = manager.create_job(cfg)
     report, _ = manager.validate_job(job_dir)
     if not args.json:
@@ -643,7 +951,13 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     from launderlab.ui.gradio_app import launch_app
 
     open_browser = bool(args.browser and not args.no_browser)
-    launch_app(server_name=args.host, server_port=args.port, open_browser=open_browser)
+    launch_app(
+        server_name=args.host,
+        server_port=args.port,
+        open_browser=open_browser,
+        data_root=getattr(args, "data_root", None),
+        cache_dir=getattr(args, "cache_dir", None),
+    )
     return 0
 
 
@@ -657,6 +971,7 @@ def main(argv: list[str] | None = None) -> int:
         "setup": _cmd_setup,
         "doctor": _cmd_doctor,
         "list-models": _cmd_list_models,
+        "models": _cmd_models,
         "validate": _cmd_validate,
         "estimate": _cmd_estimate,
         "process": _cmd_process,

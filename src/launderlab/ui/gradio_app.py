@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import math
+import shutil
 import threading
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,14 @@ from launderlab.jobs.manager import JobManager
 from launderlab.jobs.processor import JobControl
 from launderlab.models.registry import ModelProfile, ModelRegistry, load_model_registry
 from launderlab.setup.model_cache import build_model_readiness_table
+from launderlab.setup.offline_bundle import (
+    BundleImportProfileResult,
+    export_model_bundle,
+    import_model_bundle,
+    plan_model_export,
+    verify_cached_models,
+    verify_model_bundle,
+)
 from launderlab.startup_service import (
     StartupOverview,
     install_recommended_models,
@@ -1065,31 +1074,47 @@ def build_app(
                 settings_status_tb = gr.Textbox(label="Storage status", interactive=False)
 
                 gr.Markdown("### Models")
+                model_cache_summary_md = gr.Markdown(
+                    value=""
+                )
                 with gr.Row():
                     settings_validate_models_btn = gr.Button("Validate models", variant="secondary")
                     settings_download_rec_btn = gr.Button(
                         "Download recommended models", variant="secondary"
                     )
+                    verify_cached_offline_btn = gr.Button(
+                        "Verify cached models (offline)", variant="secondary"
+                    )
                 with gr.Accordion("Manage downloaded models", open=False):
                     models_readiness_df = gr.Dataframe(
                         headers=[
                             "Profile",
+                            "Status",
                             "Hardware",
                             "Downloaded",
                             "Cached",
                             "Loadable",
                             "Validated",
+                            "Revision",
                             "Disk (GB)",
                             "Recommendation",
                         ],
                         value=[
                             [
                                 r.profile_id,
+                                r.readiness_summary,
                                 r.hardware_status,
                                 "Yes" if r.downloaded else "No",
                                 "Yes" if r.cached else "No",
                                 "Yes" if r.loadable else "No",
                                 "Yes" if r.runtime_validated else "No",
+                                (
+                                    (
+                                        lambda rec: str(rec.revision)[:12]
+                                        if rec is not None and rec.revision
+                                        else "-"
+                                    )(initial_overview.startup.model_records.get(r.profile_id))
+                                ),
                                 r.disk_usage_gb,
                                 r.recommendation,
                             ]
@@ -1115,6 +1140,101 @@ def build_app(
                             value=default_profile.id,
                         )
                         rm_model_btn = gr.Button("Remove cached files", variant="stop")
+                with gr.Accordion("Offline model transfer (USB / air-gapped bundle)", open=False):
+                    gr.Markdown(
+                        "Export validated models to a portable archive (`.tar.zst` or `.tar.gz`), "
+                        "transfer via USB or external storage, and import offline on another machine with zero network access.\n\n"
+                        "> **Environment warning:** Copying model files transfers weights and configs only — it does **not** install Python, PyTorch, or CUDA dependencies on the target computer. Always set up the target machine's local `.venv` cleanly (`./start.sh`)."
+                    )
+                    with gr.Row():
+                        with gr.Column():
+                            gr.Markdown("#### Export models")
+                            export_profiles_cbg = gr.CheckboxGroup(
+                                label="Models to export (must be downloaded & validated)",
+                                choices=[
+                                    (
+                                        f"{p.label} — Validated"
+                                        if initial_overview.startup.model_records.get(p.id)
+                                        and initial_overview.startup.model_records[p.id].runtime_validated
+                                        else f"{p.label} (not validated yet)",
+                                        p.id,
+                                    )
+                                    for p in reg.list_profiles()
+                                ],
+                                value=[
+                                    p.id
+                                    for p in reg.list_profiles()
+                                    if initial_overview.startup.model_records.get(p.id)
+                                    and initial_overview.startup.model_records[p.id].runtime_validated
+                                ],
+                            )
+                            export_dest_tb = gr.Textbox(
+                                label="Export archive path",
+                                value=str(
+                                    initial_overview.paths.outputs_dir / "launderlab_models_bundle.tar.zst"
+                                ),
+                            )
+                            with gr.Row():
+                                export_estimate_btn = gr.Button(
+                                    "Check bundle size & disk space", variant="secondary"
+                                )
+                                export_bundle_btn = gr.Button(
+                                    "Export selected models", variant="primary"
+                                )
+                            export_plan_md = gr.Markdown("")
+                            export_download_file = gr.File(
+                                label="Exported model archive",
+                                interactive=False,
+                                visible=False,
+                            )
+                        with gr.Column():
+                            gr.Markdown("#### Import offline model bundle")
+                            import_bundle_file = gr.File(
+                                label="Upload bundle archive (.tar.zst or .tar.gz)",
+                                file_count="single",
+                                type="filepath",
+                            )
+                            import_bundle_path_tb = gr.Textbox(
+                                label="Or enter local archive path (e.g. USB drive)",
+                                placeholder="/media/usb/launderlab_models_sd15.tar.zst",
+                            )
+                            import_conflict_dd = gr.Dropdown(
+                                label="If a profile already exists in cache",
+                                choices=[
+                                    ("Keep & verify matching revision (reject mismatch)", "ask"),
+                                    ("Keep existing cached model", "keep"),
+                                    ("Install differing revision alongside", "alongside"),
+                                    ("Replace existing cached revision", "replace"),
+                                ],
+                                value="ask",
+                            )
+                            import_dry_run_cb = gr.Checkbox(
+                                label="Run hardware dry-run validation after offline load (recommended)",
+                                value=True,
+                            )
+                            with gr.Row():
+                                verify_bundle_btn = gr.Button(
+                                    "Verify bundle archive", variant="secondary"
+                                )
+                                import_bundle_btn = gr.Button(
+                                    "Import offline model bundle", variant="primary"
+                                )
+                    transfer_result_md = gr.Markdown("")
+                    transfer_results_df = gr.Dataframe(
+                        headers=[
+                            "Profile",
+                            "Model ID",
+                            "Revision",
+                            "Files Verified",
+                            "Load Result",
+                            "Hardware",
+                            "Dry Run",
+                            "Final Status",
+                            "Details",
+                        ],
+                        value=[],
+                        interactive=False,
+                    )
                 models_action_tb = gr.Textbox(label="Model status", interactive=False, lines=2)
 
                 gr.Markdown("### Hardware")
@@ -1152,6 +1272,33 @@ def build_app(
         # SHARED REFRESH & EVENT WIRING
         # ================================================================
 
+        def _short_rev(records: dict[str, Any], pid: str) -> str:
+            rec = records.get(pid)
+            rev = getattr(rec, "revision", None) if rec is not None else None
+            return str(rev)[:12] if rev else "-"
+
+        def _render_model_cache_summary(ov: StartupOverview) -> str:
+            cached = [
+                pid for pid, rec in ov.startup.model_records.items() if rec.cached
+            ]
+            validated = [
+                pid for pid, rec in ov.startup.model_records.items() if rec.runtime_validated
+            ]
+            try:
+                free_gb = round(shutil.disk_usage(ov.paths.model_cache_dir).free / (1024**3), 2)
+            except OSError:
+                free_gb = ov.system.disk_free_gb
+            cached_txt = ", ".join(f"`{p}`" for p in cached) if cached else "None"
+            val_txt = ", ".join(f"`{p}`" for p in validated) if validated else "None"
+            return (
+                f"**Model cache directory:** `{ov.paths.model_cache_dir}`  \n"
+                f"**Free disk space:** {free_gb:.2f} GB &nbsp;|&nbsp; "
+                f"**Cached profiles:** {cached_txt} &nbsp;|&nbsp; "
+                f"**Validated:** {val_txt}"
+            )
+
+        model_cache_summary_md.value = _render_model_cache_summary(initial_overview)
+
         def _refresh_overview_bundle(
             cur_settings_dict: dict[str, Any],
             mode: str,
@@ -1169,15 +1316,33 @@ def build_app(
             model_rows = [
                 [
                     r.profile_id,
+                    r.readiness_summary,
                     r.hardware_status,
                     "Yes" if r.downloaded else "No",
                     "Yes" if r.cached else "No",
                     "Yes" if r.loadable else "No",
                     "Yes" if r.runtime_validated else "No",
+                    _short_rev(ov.startup.model_records, r.profile_id),
                     r.disk_usage_gb,
                     r.recommendation,
                 ]
                 for r in ov.bundle.readiness_rows
+            ]
+            export_choices = [
+                (
+                    f"{p.label} — Validated"
+                    if ov.startup.model_records.get(p.id)
+                    and ov.startup.model_records[p.id].runtime_validated
+                    else f"{p.label} (not validated yet)",
+                    p.id,
+                )
+                for p in reg.list_profiles()
+            ]
+            export_defaults = [
+                p.id
+                for p in reg.list_profiles()
+                if ov.startup.model_records.get(p.id)
+                and ov.startup.model_records[p.id].runtime_validated
             ]
             return (
                 ov,
@@ -1199,7 +1364,9 @@ def build_app(
                     value=target_pid,
                 ),
                 _render_model_note_html(target_prof, ov),
+                _render_model_cache_summary(ov),
                 model_rows,
+                gr.update(choices=export_choices, value=export_defaults),
                 _render_technical_details_md(ov),
                 f"{ov.system.gpu_name or 'CPU-only'} — {ov.cuda_check.message}",
             )
@@ -1216,7 +1383,9 @@ def build_app(
             home_custom_acc,
             profile_dd,
             model_note_html,
+            model_cache_summary_md,
             models_readiness_df,
+            export_profiles_cbg,
             settings_tech_md,
             hw_status_tb,
         ]
@@ -2253,6 +2422,261 @@ def build_app(
             outputs=[models_action_tb, *_overview_outputs],
         )
 
+        def _format_transfer_rows(rows: list[BundleImportProfileResult]) -> list[list[Any]]:
+            return [
+                [
+                    row.profile_id,
+                    row.model_id,
+                    row.revision[:12] if row.revision else "-",
+                    "Pass" if row.files_verified else "Fail",
+                    "Loaded" if row.loadable else ("Skipped" if not row.hardware_compatible else "Failed"),
+                    "Compatible" if row.hardware_compatible else f"Incompatible ({row.hardware_status})",
+                    "Pass" if row.dry_run_passed else ("Skipped" if row.dry_run_skipped else "Fail"),
+                    row.final_status,
+                    row.reason,
+                ]
+                for row in rows
+            ]
+
+        def _resolve_bundle_input(uploaded_file: Any, manual_path: str) -> str:
+            if uploaded_file is not None:
+                if hasattr(uploaded_file, "name"):
+                    return str(uploaded_file.name)
+                return str(uploaded_file)
+            return str(manual_path or "").strip()
+
+        def _settings_verify_cached_offline(
+            cur_settings_dict: dict[str, Any],
+            mode: str,
+            profile_id: str,
+        ):
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            try:
+                ver_res = verify_cached_models(
+                    data_root=cur_settings.data_root,
+                    model_cache_dir=cur_settings.model_cache_dir,
+                    run_dry_run=True,
+                    registry=reg,
+                )
+                md = (
+                    f"**Offline cache verification complete.**  \n"
+                    f"Destination cache: `{ver_res.destination_cache_dir}`  \n"
+                    f"No internet connection was used."
+                )
+                if ver_res.errors:
+                    md += "\n\n**Issues detected:**\n" + "\n".join(
+                        f"- {err}" for err in ver_res.errors
+                    )
+                status = (
+                    f"Offline verification finished ({len(ver_res.included_profiles)} cached profile(s))."
+                )
+                rows = _format_transfer_rows(ver_res.results)
+            except LaunderLabError as exc:
+                md = f"**Verification failed:** {exc.user_message}"
+                status = exc.user_message
+                rows = []
+            except Exception:
+                md = "**Verification failed:** Unexpected error while inspecting cached files."
+                status = "Offline verification failed cleanly."
+                rows = []
+            return status, md, rows, *_refresh_overview_bundle(cur_settings_dict, mode, profile_id)
+
+        verify_cached_offline_btn.click(
+            fn=_settings_verify_cached_offline,
+            inputs=[settings_state, mode_radio, profile_dd],
+            outputs=[models_action_tb, transfer_result_md, transfer_results_df, *_overview_outputs],
+        )
+
+        def _settings_check_export_plan(
+            selected_profiles: list[str],
+            dest_path: str,
+            cur_settings_dict: dict[str, Any],
+        ):
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            if not selected_profiles:
+                return "Select one or more validated profiles to export."
+            try:
+                plan = plan_model_export(
+                    selected_profiles,
+                    dest_path or str(Path(cur_settings.data_root) / "outputs" / "launderlab_models_bundle.tar.zst"),
+                    data_root=cur_settings.data_root,
+                    model_cache_dir=cur_settings.model_cache_dir,
+                    require_validated=True,
+                    registry=reg,
+                )
+                lines = [
+                    f"**Ready to export `{len(plan.items)}` profile(s)** (`{plan.archive_format}`)",
+                    f"- Source cache: `{plan.source_cache_dir}`",
+                    f"- Destination: `{plan.destination_path}`",
+                    f"- Payload size: **{plan.total_payload_bytes / (1024**3):.2f} GB** ({plan.total_files} files)",
+                    f"- Available disk space: **{plan.available_disk_bytes / (1024**3):.2f} GB**",
+                ]
+                if plan.warnings:
+                    lines.extend(f"- Warning: {w}" for w in plan.warnings)
+                return "  \n".join(lines)
+            except LaunderLabError as exc:
+                return f"**Cannot export yet:** {exc.user_message}"
+            except Exception:
+                return "**Cannot export yet:** Check the selected profiles and destination path."
+
+        export_estimate_btn.click(
+            fn=_settings_check_export_plan,
+            inputs=[export_profiles_cbg, export_dest_tb, settings_state],
+            outputs=[export_plan_md],
+        )
+
+        def _settings_export_bundle(
+            selected_profiles: list[str],
+            dest_path: str,
+            cur_settings_dict: dict[str, Any],
+        ):
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            if not selected_profiles:
+                msg = "Select at least one validated profile before exporting."
+                return msg, msg, gr.update(visible=False)
+            try:
+                res = export_model_bundle(
+                    selected_profiles,
+                    dest_path,
+                    data_root=cur_settings.data_root,
+                    model_cache_dir=cur_settings.model_cache_dir,
+                    require_validated=True,
+                    auto_confirm=True,
+                    registry=reg,
+                )
+                plan_md = (
+                    f"**Export complete.**  \n"
+                    f"- Archive: `{res.archive_path}` ({res.archive_size_bytes / (1024**3):.2f} GB, `{res.archive_format}`)  \n"
+                    f"- SHA-256: `{res.archive_sha256}`  \n"
+                    f"- Files: {res.total_files}"
+                )
+                return (
+                    f"Exported portable bundle to {res.archive_path}",
+                    plan_md,
+                    gr.update(value=res.archive_path, visible=True),
+                )
+            except LaunderLabError as exc:
+                return exc.user_message, f"**Export blocked:** {exc.user_message}", gr.update(visible=False)
+            except Exception:
+                msg = "Export failed cleanly; check destination permissions and disk space."
+                return msg, f"**Export failed:** {msg}", gr.update(visible=False)
+
+        export_bundle_btn.click(
+            fn=_settings_export_bundle,
+            inputs=[export_profiles_cbg, export_dest_tb, settings_state],
+            outputs=[models_action_tb, export_plan_md, export_download_file],
+        )
+
+        def _settings_verify_bundle_archive(
+            uploaded_file: Any,
+            manual_path: str,
+            cur_settings_dict: dict[str, Any],
+        ):
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            target = _resolve_bundle_input(uploaded_file, manual_path)
+            if not target:
+                msg = "Upload a bundle archive or enter its file path first."
+                return msg, f"**{msg}**", []
+            try:
+                ver = verify_model_bundle(
+                    target,
+                    data_root=cur_settings.data_root,
+                    model_cache_dir=cur_settings.model_cache_dir,
+                    registry=reg,
+                )
+                paths = resolve_storage_paths(
+                    data_root=cur_settings.data_root,
+                    model_cache_dir=cur_settings.model_cache_dir,
+                )
+                md = (
+                    f"**This bundle is valid.**  \n"
+                    f"No internet connection is required.  \n"
+                    f"The selected models will be copied into:  \n"
+                    f"`{paths.model_cache_dir}`  \n"
+                    f"- Included profiles: {', '.join(ver.included_profiles)}  \n"
+                    f"- Verified files: {ver.file_count}  \n"
+                    f"- Archive SHA-256: `{ver.archive_sha256}`"
+                )
+                return f"Bundle verified ({ver.file_count} files).", md, _format_transfer_rows(ver.results)
+            except LaunderLabError as exc:
+                return exc.user_message, f"**Bundle verification failed:** {exc.user_message}", []
+            except Exception:
+                msg = "Archive could not be verified. Confirm the file is a valid LaunderLab model bundle."
+                return msg, f"**Bundle verification failed:** {msg}", []
+
+        verify_bundle_btn.click(
+            fn=_settings_verify_bundle_archive,
+            inputs=[import_bundle_file, import_bundle_path_tb, settings_state],
+            outputs=[models_action_tb, transfer_result_md, transfer_results_df],
+        )
+
+        def _settings_import_bundle(
+            uploaded_file: Any,
+            manual_path: str,
+            conflict_policy: str,
+            run_dry_run: bool,
+            cur_settings_dict: dict[str, Any],
+            mode: str,
+            profile_id: str,
+        ):
+            cur_settings = AppSettings.from_dict(cur_settings_dict)
+            target = _resolve_bundle_input(uploaded_file, manual_path)
+            if not target:
+                msg = "Upload a bundle archive or enter its file path first."
+                return (
+                    msg,
+                    f"**{msg}**",
+                    [],
+                    *_refresh_overview_bundle(cur_settings_dict, mode, profile_id),
+                )
+            try:
+                imp = import_model_bundle(
+                    target,
+                    data_root=cur_settings.data_root,
+                    model_cache_dir=cur_settings.model_cache_dir,
+                    conflict_policy=conflict_policy,
+                    run_dry_run=bool(run_dry_run),
+                    registry=reg,
+                )
+                lines = [
+                    "**This bundle is valid. Offline model import complete.**",
+                    "No internet connection is required.",
+                    f"The selected models were copied into: `{imp.destination_cache_dir}`",
+                    f"- Included profiles: {', '.join(imp.included_profiles)}",
+                    f"- Files installed & verified: {imp.file_count}",
+                    f"- Hardware: {imp.hardware_gpu or 'CPU-only'} ({imp.hardware_vram_gb or 0.0} GB VRAM)",
+                ]
+                if imp.warnings:
+                    lines.extend(f"- Note: {w}" for w in imp.warnings)
+                md = "  \n".join(lines)
+                status = (
+                    f"Imported {len(imp.included_profiles)} profile(s) offline into {imp.destination_cache_dir}."
+                )
+                rows = _format_transfer_rows(imp.results)
+            except LaunderLabError as exc:
+                status = exc.user_message
+                md = f"**Offline import failed (existing cache preserved):** {exc.user_message}"
+                rows = []
+            except Exception:
+                status = "Offline import failed cleanly; existing cache preserved."
+                md = f"**Offline import failed:** {status}"
+                rows = []
+            return status, md, rows, *_refresh_overview_bundle(cur_settings_dict, mode, profile_id)
+
+        import_bundle_btn.click(
+            fn=_settings_import_bundle,
+            inputs=[
+                import_bundle_file,
+                import_bundle_path_tb,
+                import_conflict_dd,
+                import_dry_run_cb,
+                settings_state,
+                mode_radio,
+                profile_dd,
+            ],
+            outputs=[models_action_tb, transfer_result_md, transfer_results_df, *_overview_outputs],
+        )
+
         run_hw_check_btn.click(
             fn=lambda s, m, p: _refresh_overview_bundle(s, m, p),
             inputs=[settings_state, mode_radio, profile_dd],
@@ -2331,6 +2755,8 @@ def launch_app(
     server_port: int = 7860,
     prevent_thread_lock: bool = False,
     open_browser: bool = False,
+    data_root: str | None = None,
+    cache_dir: str | None = None,
 ) -> tuple[Any, str, str]:
     """Launch the local Gradio interface (127.0.0.1 by default, share=False)."""
     import socket
@@ -2345,6 +2771,11 @@ def launch_app(
             ) from exc
 
     settings = load_app_settings()
+    if data_root:
+        settings.data_root = str(Path(data_root).expanduser().resolve())
+        settings.workspace_dir = str(Path(settings.data_root) / "jobs")
+    if cache_dir:
+        settings.model_cache_dir = str(Path(cache_dir).expanduser().resolve())
     paths = resolve_storage_paths(
         data_root=settings.data_root,
         model_cache_dir=settings.model_cache_dir,
