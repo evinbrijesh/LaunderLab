@@ -25,9 +25,10 @@
 - **Cause:** A file existing in Hugging Face cache has not yet been test-loaded and dry-run verified on your current GPU/PyTorch version (or weights have not been downloaded yet).
 - **Fix:** Open **Settings -> Models** and click **Validate models** or **Verify cached models (offline)** (or download missing weights via **Home** / **Manage downloaded models**).
 
-## 6. Offline Model Import Fails (Checksum, Incomplete Pipeline, Revision Conflict, or Target VRAM)
+## 6. Offline Model Import Fails (Checksum, Pickle `.bin`, Revision Conflict, or Target VRAM)
 
 - **Checksum mismatch / missing file / traversal rejection:** Re-export cleanly from the source machine (do not manually edit archive contents) and verify with `python -m launderlab models verify --input <archive>`.
+- **Rejected `.bin` pickle weights:** LaunderLab restricts weights to `.safetensors` by default because PyTorch `.bin` files use Python `pickle` and can execute arbitrary code when loaded. Only if you personally exported and trust a legacy `.bin` checkpoint, pass `--allow-pickle-weights` (or enable the opt-in checkbox in **Settings -> Models -> Offline model transfer**).
 - **Different revision already installed:** LaunderLab refuses to silently overwrite another revision. Pass `--keep-existing`, `--install-alongside`, or `--replace` (or choose the policy in **Settings -> Models -> Offline model transfer**).
 - **Files verified & loaded, but marked `Blocked on this device` after import:** The bundle files are valid, but the target laptop's VRAM/CUDA hardware cannot run that profile safely (e.g., `sdxl_img2img` on a 4 GB laptop). Select `sd15_vae` or `sd15_img2img` instead. See [offline-model-transfer.md](offline-model-transfer.md).
 

@@ -1,0 +1,27 @@
+# Pinned runtime dependency versions verified on 2026-12-11 (Python 3.12).
+#
+# Usage for reproducible installs:
+#   uv pip install --python .venv/bin/python --torch-backend=auto -c requirements.lock -e .
+# or with pip (after installing the appropriate PyTorch build for your CUDA/CPU platform):
+#   pip install -c requirements.lock -e .
+#
+# Note on torch / CUDA:
+#   Platform-specific nvidia-*/triton CUDA runtime packages are intentionally omitted so
+#   this file remains portable across Linux and Windows. If your Windows/CUDA PyTorch
+#   wheel uses a slightly different PyTorch version, install PyTorch via --torch-backend=auto
+#   or https://pytorch.org/get-started/locally/ and keep the remaining package pins.
+torch==2.15.0
+diffusers==0.43.0
+transformers==5.27.0
+accelerate==1.16.0
+safetensors==0.8.0
+huggingface-hub==2.7.0
+pillow==13.0.0
+numpy==2.5.5
+scipy==1.18.1
+scikit-image==0.26.0
+psutil==7.2.2
+nvidia-ml-py==13.620.70
+gradio==6.33.0
+pyyaml==6.0.4
+tqdm==4.70.1

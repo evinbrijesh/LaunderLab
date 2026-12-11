@@ -20,6 +20,8 @@ Start the local browser interface (`http://127.0.0.1:7860`):
 
 # Or run directly from the activated virtual environment:
 python -m launderlab ui
+# Launch on loopback without login prompt (only when localhost privacy is sufficient):
+python -m launderlab ui --no-auth
 ```
 
 ### Automatic Startup Checks
@@ -64,6 +66,7 @@ python -m launderlab models export --profiles sd15_vae,sd15_img2img --output lau
 python -m launderlab models import --input launderlab_models_sd15.tar.zst --offline
 python -m launderlab models verify
 python -m launderlab models verify --input launderlab_models_sd15.tar.zst
+# Add --allow-pickle-weights ONLY for trusted legacy PyTorch .bin bundles (.safetensors only by default)
 
 # Dataset preflight & runtime estimation
 python -m launderlab validate --input data/real_images.zip

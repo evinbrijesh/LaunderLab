@@ -18,6 +18,7 @@ From a fresh clone with [`uv`](https://docs.astral.sh/uv/) or Python 3.11/3.12 i
 Each launcher automatically creates `.venv` if missing, installs LaunderLab (using `uv pip install --torch-backend=auto -e .` when `uv` is installed so CUDA PyTorch is selected automatically), checks port availability, and launches the local UI. Use `./start.sh --no-bootstrap` (or `.\start.bat -NoBootstrap`) to skip automatic `.venv` creation. Note: live execution tests to date ran on Linux; the Windows launcher wrappers mirror the same flow for PowerShell/CMD teammates.
 
 > **Windows setup tips:**
+> - **Clone path (avoid OneDrive):** Clone LaunderLab into a short local path outside OneDrive-synced folders (for example `C:\dev\LaunderLab`), because syncing `.venv\` inside OneDrive degrades I/O and path lengths.
 > - **Long paths & Developer Mode:** Hugging Face cache paths can exceed 260 characters — enable [Windows Long Paths](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation) cleanly. Without Windows Developer Mode enabled, Hugging Face copies rather than symlinks cached blobs, roughly doubling disk usage (especially noticeable for SDXL).
 > - **Large datasets & Windows VRAM:** Windows reserves part of GPU VRAM for desktop compositing (so free VRAM reads slightly lower than Linux, and Windows drivers may silently spill to shared system RAM rather than raising OOM cleanly). For multi-gigabyte input ZIPs, prefer `python -m launderlab process --input ...` over Gradio browser file upload so Gradio does not duplicate the large ZIP into temp storage.
 
@@ -52,15 +53,23 @@ Check your NVIDIA driver first:
 nvidia-smi
 ```
 
-- **Modern NVIDIA GPUs on Linux:** `pip install torch` (or select the exact `--index-url` for your CUDA generation from the PyTorch selector, e.g., CUDA 12.8+ for Blackwell RTX 50-series `sm_120`).
-- **CPU-only environments:** Install the CPU PyTorch build. LaunderLab automatically restricts compatible VAE-only profiles (`sd15_vae`, `sd21_vae`, `sdxl_vae`) to `float32` CPU fallback mode and blocks `img2img` profiles by default.
+- **Modern NVIDIA GPUs on Linux / Windows:** Install PyTorch matching your CUDA generation from the PyTorch selector (or pass `--torch-backend=auto` with `uv`).
+- **CPU-only environments & macOS:** Install the CPU PyTorch build. LaunderLab detects `cuda` vs `cpu` only (Apple MPS is not wired), so macOS runs VAE-only profiles (`sd15_vae`, `sd15_pipeline_vae`, `sd21_vae`, `sdxl_vae`) in `float32` CPU mode and blocks `img2img` profiles by default.
 
 ---
 
 ## 3. Install LaunderLab
 
+Standard editable install:
+
 ```bash
 pip install -e ".[dev]"
+```
+
+For exact tested dependency versions (reproducible dataset runs), apply [requirements.lock](../requirements.lock) as a constraint file:
+
+```bash
+uv pip install --python .venv/bin/python --torch-backend=auto -c requirements.lock -e .
 ```
 
 Verify environment & persistent paths:

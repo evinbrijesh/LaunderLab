@@ -84,7 +84,7 @@ python -m launderlab verify-zip \
 
 ## 1. Why Model Files Can Be Transferred Safely
 
-Stable Diffusion weights (`.safetensors`, `config.json`, tokenizer vocabularies, and scheduler configs) are static, platform-independent model artifacts. Once exported with their exact Hugging Face repository layout, revision commit SHA, `bundle.json`, and `checksums.sha256`, any machine running LaunderLab can verify file integrity and load those weights strictly from disk (`HF_HUB_OFFLINE=1`, `local_files_only=True`).
+Stable Diffusion weights (`.safetensors`, `config.json`, tokenizer vocabularies, and scheduler configs) are static, platform-independent model artifacts. Once exported with their exact Hugging Face repository layout, pinned revision commit SHA, `bundle.json`, and `checksums.sha256`, any machine running LaunderLab can verify file integrity and load those weights strictly from disk (`HF_HUB_OFFLINE=1`, `local_files_only=True`). Legacy PyTorch `.bin` pickle weights are **blocked by default** during download, bundle export/import, and model loading to avoid executing untrusted pickle code (`--allow-pickle-weights` opts in explicitly when you trust the source).
 
 ---
 

@@ -34,7 +34,7 @@ cd LaunderLab
 
 On the first run, `./start.sh` (or `.\start.bat` on Windows) automatically creates a local `.venv` and installs dependencies (never touching global Python), then opens the Gradio app on `http://127.0.0.1:7860`. Passing `--no-bootstrap` (`-NoBootstrap` on Windows) skips automatic `.venv` creation. Note that [start.ps1](start.ps1) and [start.bat](start.bat) match [start.sh](start.sh) parity cleanly, though live tests so far ran on Linux.
 
-> **PyTorch & CUDA note:** When bootstrapping via `uv`, `--torch-backend=auto` detects the local CUDA environment without hardcoding wheel URLs. See [docs/installation.md](docs/installation.md) for manual CUDA and CPU-only installation options.
+> **PyTorch, CUDA & OS scope:** When bootstrapping via `uv`, `--torch-backend=auto` detects Linux/Windows CUDA environments automatically without hardcoding wheel URLs. Tested model checkpoints also carry pinned Hugging Face revisions in [configs/model_profiles.yaml](configs/model_profiles.yaml), and verified package versions are recorded in [requirements.lock](requirements.lock). **macOS note:** Apple MPS acceleration is not currently wired as a backend (`device` selects `cuda` or `cpu`), so macOS systems run CPU-only VAE mode (`float32`). See [docs/installation.md](docs/installation.md) for manual CUDA, pinned install, and CPU-only details.
 
 ### 2. Optional Direct UI Launch (Manual `.venv`)
 
@@ -61,7 +61,7 @@ Open `http://127.0.0.1:7860` in your browser. The UI automatically checks your h
 - **Offline model transfer vs. offline first-time installation:**
   - **Offline model transfer** moves validated Stable Diffusion weights and configs (`.tar.zst` / `.tar.gz` bundles) via USB (`python -m launderlab models export` -> `python -m launderlab models import --offline` or **Settings -> Models**). It requires **zero internet access** for model files once LaunderLab's environment is installed.
   - **First-time software installation** (`./start.sh` or `pip install -e .` inside `.venv`) installs Python packages, PyTorch, and CUDA wheels and normally requires internet access (or a separate local wheelhouse). **Importing a model bundle does not install Python, PyTorch, or CUDA dependencies.** See [docs/offline-model-transfer.md](docs/offline-model-transfer.md).
-- **Local-only:** Gradio binds strictly to `127.0.0.1` with `share=False` and `analytics_enabled=False`. Zero telemetry is sent and no images leave your machine.
+- **Local-only with session authentication:** Gradio binds strictly to `127.0.0.1` with `share=False`, `analytics_enabled=False`, and an auto-generated per-launch login password printed to the terminal (`username: launderlab`). Non-loopback hosts are refused unless `--insecure-lan` is explicitly passed (authentication remains mandatory for LAN exposure; `--no-auth` is allowed on loopback only). Model downloads and offline bundles accept `.safetensors` weights by default (`--allow-pickle-weights` is required for unsafe legacy `.bin` files). Zero telemetry is sent and no images leave your machine.
 
 ---
 
