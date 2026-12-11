@@ -12,6 +12,7 @@ from PIL import Image
 
 from launderlab.dataset.image_io import prepare_for_model, restore_from_model
 from launderlab.errors import ConfigValidationError, ModelLoadError, OutOfMemoryError
+from launderlab.hardware.detector import inspect_model_cache_for_profile
 from launderlab.models.base import InferenceResult
 from launderlab.models.registry import ModelProfile
 from launderlab.models.vae_runner import _is_oom, resolve_snapshot_revision, resolve_torch_dtype
@@ -110,6 +111,21 @@ class Img2ImgRunner:
                 load_kwargs.pop("feature_extractor", None)
                 pipe = AutoPipelineForImage2Image.from_pretrained(
                     self.profile.model_id, **load_kwargs
+                )
+            except OSError:
+                if not self.local_files_only:
+                    raise
+                cache_entry = inspect_model_cache_for_profile(
+                    self.profile,
+                    hub_cache_dir=Path(self.cache_dir).expanduser() if self.cache_dir else None,
+                )
+                if not (cache_entry.cached and cache_entry.snapshot_path):
+                    raise
+                local_kwargs = dict(load_kwargs)
+                local_kwargs.pop("cache_dir", None)
+                local_kwargs.pop("revision", None)
+                pipe = AutoPipelineForImage2Image.from_pretrained(
+                    str(cache_entry.snapshot_path), **local_kwargs
                 )
 
             if hasattr(pipe, "set_progress_bar_config"):

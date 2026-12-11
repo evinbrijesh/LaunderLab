@@ -134,31 +134,15 @@ def inspect_model_cache_for_profile(
         )
 
     snapshot = sorted(snapshots)[-1]
-    if profile.mode == "vae_encode_decode":
-        target_dir = snapshot / profile.vae_subfolder if profile.vae_subfolder else snapshot
-        has_config = (target_dir / "config.json").is_file()
-        has_weights = any(
-            (target_dir / name).exists()
-            for name in (
-                "diffusion_pytorch_model.safetensors",
-                "diffusion_pytorch_model.bin",
-                "diffusion_pytorch_model.fp16.safetensors",
-            )
-        )
-        cached = has_config and has_weights
-    else:
-        has_index = (snapshot / "model_index.json").is_file()
-        has_unet = (snapshot / "unet" / "config.json").is_file() and (
-            any((snapshot / "unet").glob("diffusion_pytorch_model*.safetensors"))
-            or any((snapshot / "unet").glob("diffusion_pytorch_model*.bin"))
-        )
-        has_vae = (snapshot / "vae" / "config.json").is_file() and (
-            any((snapshot / "vae").glob("diffusion_pytorch_model*.safetensors"))
-            or any((snapshot / "vae").glob("diffusion_pytorch_model*.bin"))
-        )
-        cached = has_index and has_unet and has_vae
+    from launderlab.setup.downloader import verify_required_model_files
 
-    notes = "Cached locally and ready for offline use." if cached else "Partial snapshot found; download may resume."
+    cached, missing = verify_required_model_files(profile, snapshot)
+
+    notes = (
+        "Cached locally and ready for offline use."
+        if cached
+        else f"Partial snapshot found (missing: {', '.join(missing[:3])}); download may resume."
+    )
     return ModelCacheEntry(
         profile_id=profile.id,
         model_id=profile.model_id,

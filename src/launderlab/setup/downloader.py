@@ -32,6 +32,106 @@ class DownloadResult:
         return asdict(self)
 
 
+def _pick_component_weight_files(comp_dir: Path, stem_prefix: str) -> list[Path]:
+    """Select canonical weight files for one component directory without duplicate formats."""
+    safetensors_std = sorted(
+        p
+        for p in comp_dir.glob(f"{stem_prefix}*.safetensors")
+        if p.is_file() and ".fp16." not in p.name
+    )
+    if safetensors_std:
+        return safetensors_std
+    safetensors_fp16 = sorted(p for p in comp_dir.glob(f"{stem_prefix}*.safetensors") if p.is_file())
+    if safetensors_fp16:
+        return safetensors_fp16
+    bin_std = sorted(
+        p
+        for p in comp_dir.glob(f"{stem_prefix}*.bin")
+        if p.is_file() and ".fp16." not in p.name
+    )
+    if bin_std:
+        return bin_std
+    return sorted(p for p in comp_dir.glob(f"{stem_prefix}*.bin") if p.is_file())
+
+
+def collect_required_profile_files(profile: ModelProfile, snapshot_dir: Path) -> list[Path]:
+    """Return ordered list of required files inside a snapshot for export/verification."""
+    collected: list[Path] = []
+    if profile.mode == "vae_encode_decode":
+        target = snapshot_dir / profile.vae_subfolder if profile.vae_subfolder else snapshot_dir
+        cfg = target / "config.json"
+        if cfg.is_file():
+            collected.append(cfg)
+        collected.extend(_pick_component_weight_files(target, "diffusion_pytorch_model"))
+        return collected
+
+    import json
+
+    idx_path = snapshot_dir / "model_index.json"
+    if not idx_path.is_file():
+        return []
+    collected.append(idx_path)
+    try:
+        idx_raw = json.loads(idx_path.read_text(encoding="utf-8"))
+        idx_data = idx_raw if isinstance(idx_raw, dict) else {}
+    except Exception:
+        idx_data = {}
+
+    for comp in ("vae", "unet"):
+        comp_dir = snapshot_dir / comp
+        if comp_dir.is_dir():
+            cfg = comp_dir / "config.json"
+            if cfg.is_file():
+                collected.append(cfg)
+            collected.extend(_pick_component_weight_files(comp_dir, "diffusion_pytorch_model"))
+
+    sched_dir = snapshot_dir / "scheduler"
+    if sched_dir.is_dir():
+        collected.extend(sorted(p for p in sched_dir.glob("*.json") if p.is_file()))
+
+    text_encoders = ["text_encoder"]
+    if isinstance(idx_data.get("text_encoder_2"), list) and any(idx_data["text_encoder_2"]):
+        text_encoders.append("text_encoder_2")
+    for te in text_encoders:
+        te_dir = snapshot_dir / te
+        if te_dir.is_dir():
+            cfg = te_dir / "config.json"
+            if cfg.is_file():
+                collected.append(cfg)
+            weights = _pick_component_weight_files(te_dir, "model")
+            if not weights:
+                weights = _pick_component_weight_files(te_dir, "pytorch_model")
+            collected.extend(weights)
+
+    tokenizers = ["tokenizer"]
+    if isinstance(idx_data.get("tokenizer_2"), list) and any(idx_data["tokenizer_2"]):
+        tokenizers.append("tokenizer_2")
+    for tok in tokenizers:
+        tok_dir = snapshot_dir / tok
+        if tok_dir.is_dir():
+            collected.extend(
+                sorted(
+                    p
+                    for p in tok_dir.iterdir()
+                    if p.is_file()
+                    and p.suffix.lower() in {".json", ".txt", ".model", ".vocab"}
+                )
+            )
+
+    fe_dir = snapshot_dir / "feature_extractor"
+    if fe_dir.is_dir():
+        collected.extend(sorted(p for p in fe_dir.glob("*.json") if p.is_file()))
+
+    # Deduplicate preserving order.
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for path in collected:
+        if path not in seen:
+            seen.add(path)
+            unique.append(path)
+    return unique
+
+
 def verify_required_model_files(profile: ModelProfile, snapshot_dir: Path) -> tuple[bool, list[str]]:
     """Verify that all required configuration and weight files exist in a snapshot."""
     missing: list[str] = []
@@ -39,33 +139,68 @@ def verify_required_model_files(profile: ModelProfile, snapshot_dir: Path) -> tu
         target = snapshot_dir / profile.vae_subfolder if profile.vae_subfolder else snapshot_dir
         if not (target / "config.json").is_file():
             missing.append(f"{target}/config.json")
-        weight_candidates = (
-            "diffusion_pytorch_model.safetensors",
-            "diffusion_pytorch_model.bin",
-            "diffusion_pytorch_model.fp16.safetensors",
-        )
-        if not any((target / name).exists() for name in weight_candidates):
+        if not _pick_component_weight_files(target, "diffusion_pytorch_model"):
             missing.append(f"{target}/diffusion_pytorch_model.safetensors")
-    else:
-        if not (snapshot_dir / "model_index.json").is_file():
-            missing.append("model_index.json")
-        for sub in ("vae", "unet", "scheduler", "text_encoder", "tokenizer"):
-            sub_dir = snapshot_dir / sub
-            if not sub_dir.is_dir():
-                missing.append(f"{sub}/")
-                continue
-            if sub in {"vae", "unet"}:
-                if not (sub_dir / "config.json").is_file():
-                    missing.append(f"{sub}/config.json")
-                has_weights = any(sub_dir.glob("diffusion_pytorch_model*.safetensors")) or any(
-                    sub_dir.glob("diffusion_pytorch_model*.bin")
-                )
-                if not has_weights:
-                    missing.append(f"{sub}/diffusion_pytorch_model.safetensors")
-            elif sub == "scheduler" and not (sub_dir / "scheduler_config.json").is_file():
-                missing.append("scheduler/scheduler_config.json")
-            elif sub == "text_encoder" and not (sub_dir / "config.json").is_file():
-                missing.append("text_encoder/config.json")
+        return len(missing) == 0, missing
+
+    import json
+
+    idx_path = snapshot_dir / "model_index.json"
+    if not idx_path.is_file():
+        missing.append("model_index.json")
+        return False, missing
+    try:
+        idx_raw = json.loads(idx_path.read_text(encoding="utf-8"))
+        if not isinstance(idx_raw, dict):
+            missing.append("model_index.json (invalid JSON object)")
+            return False, missing
+    except Exception:
+        missing.append("model_index.json (unreadable JSON)")
+        return False, missing
+
+    for sub in ("vae", "unet"):
+        sub_dir = snapshot_dir / sub
+        if not sub_dir.is_dir():
+            missing.append(f"{sub}/")
+            continue
+        if not (sub_dir / "config.json").is_file():
+            missing.append(f"{sub}/config.json")
+        if not _pick_component_weight_files(sub_dir, "diffusion_pytorch_model"):
+            missing.append(f"{sub}/diffusion_pytorch_model.safetensors")
+
+    sched_dir = snapshot_dir / "scheduler"
+    if not sched_dir.is_dir() or not (sched_dir / "scheduler_config.json").is_file():
+        missing.append("scheduler/scheduler_config.json")
+
+    te_list = ["text_encoder"]
+    if isinstance(idx_raw.get("text_encoder_2"), list) and any(idx_raw["text_encoder_2"]):
+        te_list.append("text_encoder_2")
+    for te in te_list:
+        te_dir = snapshot_dir / te
+        if not te_dir.is_dir():
+            missing.append(f"{te}/")
+            continue
+        if not (te_dir / "config.json").is_file():
+            missing.append(f"{te}/config.json")
+        if not (
+            _pick_component_weight_files(te_dir, "model")
+            or _pick_component_weight_files(te_dir, "pytorch_model")
+        ):
+            missing.append(f"{te}/model.safetensors")
+
+    tok_list = ["tokenizer"]
+    if isinstance(idx_raw.get("tokenizer_2"), list) and any(idx_raw["tokenizer_2"]):
+        tok_list.append("tokenizer_2")
+    for tok in tok_list:
+        tok_dir = snapshot_dir / tok
+        if not tok_dir.is_dir():
+            missing.append(f"{tok}/")
+            continue
+        if not any(
+            (tok_dir / fname).is_file()
+            for fname in ("tokenizer_config.json", "vocab.json", "tokenizer.json", "spiece.model")
+        ):
+            missing.append(f"{tok}/tokenizer_config.json")
 
     return len(missing) == 0, missing
 

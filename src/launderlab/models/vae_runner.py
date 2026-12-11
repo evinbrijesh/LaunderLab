@@ -131,7 +131,27 @@ class VaeRunner:
             load_kwargs["revision"] = self.revision
 
         try:
-            vae = AutoencoderKL.from_pretrained(self.profile.vae_id, **load_kwargs)
+            try:
+                vae = AutoencoderKL.from_pretrained(self.profile.vae_id, **load_kwargs)
+            except OSError:
+                if not self.local_files_only:
+                    raise
+                cache_entry = inspect_model_cache_for_profile(
+                    self.profile,
+                    hub_cache_dir=Path(self.cache_dir).expanduser() if self.cache_dir else None,
+                )
+                if not (cache_entry.cached and cache_entry.snapshot_path):
+                    raise
+                local_target = (
+                    Path(cache_entry.snapshot_path) / self.profile.vae_subfolder
+                    if self.profile.vae_subfolder
+                    else Path(cache_entry.snapshot_path)
+                )
+                local_kwargs = dict(load_kwargs)
+                local_kwargs.pop("cache_dir", None)
+                local_kwargs.pop("subfolder", None)
+                local_kwargs.pop("revision", None)
+                vae = AutoencoderKL.from_pretrained(str(local_target), **local_kwargs)
             vae.eval()
             if self.enable_vae_slicing and hasattr(vae, "enable_slicing"):
                 vae.enable_slicing()

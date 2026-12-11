@@ -125,11 +125,22 @@ def resolve_storage_paths(
     else:
         root = default_data_root().resolve()
 
+    env_cache = (
+        os.environ.get("LAUNDERLAB_MODEL_CACHE")
+        or os.environ.get("HF_HUB_CACHE")
+        or os.environ.get("HUGGINGFACE_HUB_CACHE")
+    )
+    env_hf_home = os.environ.get("HF_HOME")
+
     if model_cache_dir is not None:
         cache_root = Path(model_cache_dir).expanduser().resolve()
+    elif env_cache:
+        cache_root = Path(env_cache).expanduser().resolve()
+    elif env_hf_home:
+        cache_root = (Path(env_hf_home).expanduser() / "hub").resolve()
     else:
         setup_cache = _read_setup_model_cache(root)
-        chosen = setup_cache or cfg_cache
+        chosen = cfg_cache or setup_cache
         cache_root = (
             Path(chosen).expanduser().resolve()
             if chosen

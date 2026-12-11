@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,12 @@ import yaml
 
 from launderlab.errors import ConfigValidationError
 from launderlab.models.registry import ModelProfile, ModelRegistry, load_model_registry
-from launderlab.storage.paths import default_config_dir, default_data_root, default_model_cache_dir
+from launderlab.storage.paths import (
+    default_config_dir,
+    default_data_root,
+    default_model_cache_dir,
+    resolve_storage_paths,
+)
 
 VALID_SEED_POLICIES = {"derived", "fixed"}
 VALID_LATENT_MODES = {"mean", "sample"}
@@ -155,12 +161,31 @@ def default_settings_path() -> Path:
 
 def load_app_settings(path: Path | None = None) -> AppSettings:
     target = path or default_settings_path()
-    if not target.is_file():
-        return AppSettings()
-    data = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
-    if not isinstance(data, dict):
-        return AppSettings()
-    return AppSettings.from_dict(data)
+    data: dict[str, Any] = {}
+    if target.is_file():
+        loaded = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
+        if isinstance(loaded, dict):
+            data = loaded
+
+    settings = AppSettings.from_dict(data) if data else AppSettings()
+    resolved = resolve_storage_paths()
+
+    env_root = os.environ.get("LAUNDERLAB_DATA_ROOT")
+    if env_root or not data.get("data_root"):
+        settings.data_root = str(resolved.data_root)
+        if not data.get("workspace_dir"):
+            settings.workspace_dir = str(resolved.jobs_dir)
+
+    env_cache = (
+        os.environ.get("LAUNDERLAB_MODEL_CACHE")
+        or os.environ.get("HF_HUB_CACHE")
+        or os.environ.get("HUGGINGFACE_HUB_CACHE")
+        or os.environ.get("HF_HOME")
+    )
+    if env_cache or not data.get("model_cache_dir"):
+        settings.model_cache_dir = str(resolved.model_cache_dir)
+
+    return settings
 
 
 def save_app_settings(settings: AppSettings, path: Path | None = None) -> Path:
