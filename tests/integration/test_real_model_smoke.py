@@ -88,3 +88,56 @@ def test_real_sd15_vae_and_img2img_smoke(tmp_path: Path) -> None:
         prog_i2i, pkg_i2i = mgr.run_job(i2i_dir, system=system, capability=i2i_cap)
         assert prog_i2i.state == "completed"
         assert pkg_i2i is not None and verify_output_zip(pkg_i2i.zip_path).verified
+
+
+@pytest.mark.skipif(
+    os.environ.get("LAUNDERLAB_RUN_MODEL_TESTS") != "1",
+    reason="Set LAUNDERLAB_RUN_MODEL_TESTS=1 to run real Stable Diffusion model weight smoke tests.",
+)
+def test_real_cached_sd21_and_sdxl_smoke(tmp_path: Path) -> None:
+    reg = load_model_registry()
+    system = detect_system_capabilities(workspace_dir=tmp_path, registry=reg)
+
+    img = Image.new("RGB", (259, 251), (200, 220, 240))
+    ImageDraw.Draw(img).rectangle([16, 16, 240, 230], outline=(30, 70, 170), width=4)
+    src_path = tmp_path / "real_sample.png"
+    img.save(src_path)
+
+    zpath = tmp_path / "real_21xl.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.write(src_path, arcname="sample/real_sample.png")
+
+    mgr = JobManager(registry=reg)
+    ran = 0
+    targets = [
+        ("sd21_vae", "vae_encode_decode", 0.0),
+        ("sdxl_vae", "vae_encode_decode", 0.0),
+        ("sd21_img2img", "img2img", 0.10),
+    ]
+    for pid, mode, strength in targets:
+        if not (system.model_cache.get(pid) and system.model_cache[pid].cached):
+            continue
+        prof = reg.get(pid)
+        cap = evaluate_profile_capability(prof, system)
+        if cap.is_blocked:
+            continue
+        jdir = tmp_path / f"job_{pid}"
+        cfg = JobConfig(
+            input_zip=str(zpath),
+            output_dir=str(jdir),
+            profile=pid,
+            mode=mode,
+            strength=strength,
+            inference_steps=20,
+            dtype=cap.recommended_dtype,
+            device=cap.recommended_device,
+        )
+        mgr.create_job(cfg, job_dir=jdir)
+        mgr.validate_job(jdir, system=system)
+        prog, pkg = mgr.run_job(jdir, system=system, capability=cap)
+        assert prog.state == "completed"
+        assert pkg is not None and verify_output_zip(pkg.zip_path).verified
+        ran += 1
+
+    if ran == 0:
+        pytest.skip("No cached SD 2.1 or SDXL weights available in local model cache.")

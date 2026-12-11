@@ -148,8 +148,14 @@ def inspect_model_cache_for_profile(
         cached = has_config and has_weights
     else:
         has_index = (snapshot / "model_index.json").is_file()
-        has_unet = (snapshot / "unet" / "config.json").is_file()
-        has_vae = (snapshot / "vae" / "config.json").is_file()
+        has_unet = (snapshot / "unet" / "config.json").is_file() and (
+            any((snapshot / "unet").glob("diffusion_pytorch_model*.safetensors"))
+            or any((snapshot / "unet").glob("diffusion_pytorch_model*.bin"))
+        )
+        has_vae = (snapshot / "vae" / "config.json").is_file() and (
+            any((snapshot / "vae").glob("diffusion_pytorch_model*.safetensors"))
+            or any((snapshot / "vae").glob("diffusion_pytorch_model*.bin"))
+        )
         cached = has_index and has_unet and has_vae
 
     notes = "Cached locally and ready for offline use." if cached else "Partial snapshot found; download may resume."

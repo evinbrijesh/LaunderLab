@@ -11,9 +11,13 @@ import pytest
 from launderlab.cli import main as cli_main
 from launderlab.errors import ConfigValidationError, ResourceLockedError, SetupError
 from launderlab.hardware.capability import evaluate_all_profiles
-from launderlab.hardware.detector import SystemCapabilities
+from launderlab.hardware.detector import SystemCapabilities, inspect_model_cache_for_profile
 from launderlab.models.registry import load_model_registry
-from launderlab.setup.downloader import download_profile_weights, verify_required_model_files
+from launderlab.setup.downloader import (
+    _allow_patterns_for_profile,
+    download_profile_weights,
+    verify_required_model_files,
+)
 from launderlab.setup.first_run import execute_setup_wizard
 from launderlab.setup.setup_state import hardware_signature_changed, load_setup_state
 from launderlab.setup.wizard import recommend_model_bundle
@@ -286,3 +290,29 @@ def test_cli_setup_skip_and_reset(
     assert cli_main(["reset", "--confirm", "DELETE", "--json"]) == 0
     reset_out = json.loads(capsys.readouterr().out)
     assert reset_out["reset_completed"] is True
+
+
+def test_partial_img2img_cache_requires_weights_and_allow_patterns(tmp_path: Path) -> None:
+    reg = load_model_registry()
+    prof = reg.get("sd21_img2img")
+
+    patterns = _allow_patterns_for_profile(prof)
+    assert patterns is not None
+    assert "feature_extractor/*" in patterns
+
+    hub_dir = tmp_path / "hub"
+    snap = hub_dir / "models--sd2-community--stable-diffusion-2-1-base" / "snapshots" / "abc123"
+    (snap / "unet").mkdir(parents=True)
+    (snap / "vae").mkdir(parents=True)
+    (snap / "model_index.json").write_text("{}", encoding="utf-8")
+    (snap / "unet" / "config.json").write_text("{}", encoding="utf-8")
+    (snap / "vae" / "config.json").write_text("{}", encoding="utf-8")
+
+    # Configs alone must not count as cached when weights are absent.
+    partial = inspect_model_cache_for_profile(prof, hub_cache_dir=hub_dir)
+    assert partial.cached is False
+
+    (snap / "unet" / "diffusion_pytorch_model.safetensors").write_bytes(b"unet")
+    (snap / "vae" / "diffusion_pytorch_model.safetensors").write_bytes(b"vae")
+    complete = inspect_model_cache_for_profile(prof, hub_cache_dir=hub_dir)
+    assert complete.cached is True

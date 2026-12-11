@@ -76,6 +76,21 @@ CUSTOM_CSS = """
     --button-secondary-text-color: #18181b !important;
     --accordion-text-color: #18181b !important;
     --table-text-color: #18181b !important;
+    --table-even-background-fill: #ffffff !important;
+    --table-odd-background-fill: #f8fafc !important;
+    --table-row-focus: #eff6ff !important;
+    --color-accent-soft: #eff6ff !important;
+}
+.gradio-container table.file-preview,
+.gradio-container .file-preview,
+.gradio-container .file-preview-holder,
+.gradio-container .file-preview tr,
+.gradio-container .file-preview td {
+    background: #ffffff !important;
+    color: #18181b !important;
+}
+.gradio-container .file-preview td a {
+    color: #1d4ed8 !important;
 }
 body {
     background: #f4f5f7 !important;
@@ -502,6 +517,9 @@ def _render_progress_html(
     current_file: str | None,
     throughput: float,
     eta: float | None,
+    *,
+    failed: int = 0,
+    skipped: int = 0,
 ) -> str:
     pct = int(round((completed / total) * 100)) if total > 0 else 0
     if eta is None:
@@ -518,6 +536,7 @@ def _render_progress_html(
         f"<strong>Progress: {completed} / {total} ({pct}%)</strong>"
         f"<span class='ll-pill {pill}'>{html.escape(state)}</span></div>"
         f"<div class='ll-progress-wrap'><div class='ll-progress-fill' style='width:{pct}%'></div></div>"
+        f"<div class='ll-muted'>Completed: {completed} · Failed: {failed} · Skipped: {skipped}</div>"
         f"<div class='ll-muted'>Speed: {throughput:.2f} images/sec · Estimated remaining: {eta_str}</div>"
         f"<div class='ll-muted'>Current image: <code>{cur}</code></div>"
         "</div>"
@@ -538,8 +557,14 @@ def _render_job_cards_html(jobs: list[dict[str, Any]]) -> str:
         state = str(item["state"])
         pill = _pill_class(state)
         short_model = str(item["profile_label"]).replace(" encode-decode", "").replace(" Empty-Prompt", "")
-        size_mb = item["size_bytes"] / (1024**2)
-        size_str = f"{size_mb / 1024:.2f} GB" if size_mb >= 1024 else f"{size_mb:.1f} MB"
+        size_bytes = int(item["size_bytes"])
+        size_mb = size_bytes / (1024**2)
+        if size_bytes > 0 and size_bytes < 1024**2:
+            size_str = f"{size_bytes / 1024:.1f} KB"
+        elif size_mb >= 1024:
+            size_str = f"{size_mb / 1024:.2f} GB"
+        else:
+            size_str = f"{size_mb:.1f} MB"
         date_str = str(item["created_at"])[:10]
 
         if state == "running":
@@ -691,7 +716,7 @@ def build_app(
                     label="Setup status",
                     visible=False,
                     interactive=False,
-                    lines=3,
+                    lines=5,
                 )
 
                 home_cards_html = gr.HTML(value=_render_home_cards_html(initial_overview))
@@ -938,7 +963,7 @@ def build_app(
             # ================================================================
             # TAB 3: JOBS
             # ================================================================
-            with gr.Tab("Jobs", id="jobs"):
+            with gr.Tab("Jobs", id="jobs") as jobs_tab:
                 with gr.Row():
                     gr.Markdown("### Your Jobs")
                     refresh_jobs_btn = gr.Button("Refresh", variant="secondary", size="sm")
@@ -1824,6 +1849,8 @@ def build_app(
                 progress.current_filename,
                 progress.throughput_img_per_s,
                 progress.eta_seconds,
+                failed=progress.failed_count,
+                skipped=progress.skipped_count + progress.resumed_skipped_count,
             )
             prev = progress.last_preview or {}
             orig_p = prev.get("original_path") if prev.get("original_path") and Path(prev["original_path"]).is_file() else None
@@ -1900,6 +1927,18 @@ def build_app(
             )
 
         refresh_jobs_btn.click(
+            fn=_refresh_jobs_ui,
+            inputs=[settings_state, job_selector_dd],
+            outputs=[
+                jobs_cards_html,
+                job_selector_dd,
+                hist_download_zip,
+                hist_view_manifest,
+                hist_log_tb,
+            ],
+        )
+
+        jobs_tab.select(
             fn=_refresh_jobs_ui,
             inputs=[settings_state, job_selector_dd],
             outputs=[

@@ -2,9 +2,19 @@
 
 LaunderLab targets **Python 3.11 or 3.12** in an isolated virtual environment (`.venv`). Never install packages into your system Python.
 
+## Quick Automatic Setup (Recommended)
+
+From a fresh clone on Linux/macOS with [`uv`](https://docs.astral.sh/uv/) or Python 3.11/3.12 installed:
+
+```bash
+./start.sh
+```
+
+`./start.sh` automatically creates `.venv` if missing, installs LaunderLab (using `uv pip install --torch-backend=auto -e .` when `uv` is installed), checks port availability, and launches the local UI. Use `./start.sh --no-bootstrap` to skip automatic `.venv` creation.
+
 ---
 
-## 1. Create a Virtual Environment
+## Manual Setup: 1. Create a Virtual Environment
 
 Using `venv`:
 

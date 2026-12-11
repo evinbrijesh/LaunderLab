@@ -57,10 +57,10 @@ def verify_required_model_files(profile: ModelProfile, snapshot_dir: Path) -> tu
             if sub in {"vae", "unet"}:
                 if not (sub_dir / "config.json").is_file():
                     missing.append(f"{sub}/config.json")
-                if not any(
-                    (sub_dir / w).exists()
-                    for w in ("diffusion_pytorch_model.safetensors", "diffusion_pytorch_model.bin")
-                ):
+                has_weights = any(sub_dir.glob("diffusion_pytorch_model*.safetensors")) or any(
+                    sub_dir.glob("diffusion_pytorch_model*.bin")
+                )
+                if not has_weights:
                     missing.append(f"{sub}/diffusion_pytorch_model.safetensors")
             elif sub == "scheduler" and not (sub_dir / "scheduler_config.json").is_file():
                 missing.append("scheduler/scheduler_config.json")
@@ -87,6 +87,7 @@ def _allow_patterns_for_profile(profile: ModelProfile) -> list[str] | None:
         "text_encoder_2/*",
         "tokenizer/*",
         "tokenizer_2/*",
+        "feature_extractor/*",
     ]
 
 
@@ -147,7 +148,16 @@ def download_profile_weights(
                 repo_id=repo_id,
                 cache_dir=str(model_cache_dir),
                 allow_patterns=_allow_patterns_for_profile(profile),
-                ignore_patterns=["*.ckpt", "*.onnx*", "*.msgpack", "*.h5", "*.ot", "flax*"],
+                ignore_patterns=[
+                    "*.ckpt",
+                    "*.onnx*",
+                    "*.msgpack",
+                    "*.h5",
+                    "*.ot",
+                    "flax*",
+                    "*.fp16.safetensors",
+                    "*.fp16.bin",
+                ],
             )
         except Exception as exc:
             raise SetupError(

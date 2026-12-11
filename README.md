@@ -2,7 +2,7 @@
 
 **LaunderLab** is a local-only, hardware-aware research application for generating reproducible Stable Diffusion-laundered image datasets for forensic detection studies.
 
-**Current validation scope:** A working local LaunderLab implementation validated on Stable Diffusion 1.5 (`sd15_img2img` and SD 1.5 VAE encode–decode on RTX 5050), with `sd15_vae`, `sd21_vae`, `sd21_img2img`, `sdxl_vae`, and `sdxl_img2img` implemented in the unified registry and awaiting live model-weight smoke tests and `512 × 512` throughput benchmarks.
+**Current validation scope:** Working local release candidate validated on an 8 GB `NVIDIA GeForce RTX 5050 Laptop GPU` across `sd15_vae`, `sd15_img2img`, `sd21_vae`, `sd21_img2img`, and `sdxl_vae` (`512 × 512` benchmarks, fresh-clone `./start.sh`, and crash recovery verified); `sdxl_img2img` remains an unbenchmarked experimental profile and physical RTX 3050 4 GB/6 GB laptop runs are pending.
 
 > **Scope note:** LaunderLab is strictly a dataset-generation tool for detection research. It does not implement image-protection perturbations, detector training, user accounts, telemetry, or public hosting.
 
@@ -10,23 +10,24 @@
 
 ## Quick Start (Graphical Mode — Recommended)
 
-Requires **Python 3.11 or 3.12**. Do not install dependencies globally.
+Requires **Python 3.11 or 3.12** (or `uv`, which provisions Python 3.12 automatically). Do not install dependencies globally.
 
-### 1. First-Time Environment Setup
+### 1. Clone and Launch (No Manual Environment Activation Required)
 
 ```bash
-uv venv .venv --python 3.12
-source .venv/bin/activate
-uv pip install -e ".[dev]"
+git clone <repository>
+cd LaunderLab
+./start.sh
 ```
 
-> **PyTorch & CUDA note:** The exact PyTorch wheel depends on your GPU architecture and NVIDIA driver / CUDA version. See [docs/installation.md](docs/installation.md) for CUDA and CPU-only setup details.
+On the first run, `./start.sh` automatically creates a local `.venv` and installs dependencies (never touching global Python), then opens the Gradio app on `http://127.0.0.1:7860`. Passing `--no-bootstrap` skips automatic `.venv` creation if you prefer manual setup (`uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -e .`).
 
-### 2. Launch LaunderLab
+> **PyTorch & CUDA note:** When bootstrapping via `uv`, `--torch-backend=auto` detects the local CUDA environment without hardcoding wheel URLs. See [docs/installation.md](docs/installation.md) for manual CUDA and CPU-only installation options.
+
+### 2. Optional Direct UI Launch (Manual `.venv`)
 
 ```bash
-./start.sh
-# or directly after activating .venv:
+source .venv/bin/activate
 python -m launderlab ui
 ```
 

@@ -98,6 +98,7 @@ class Img2ImgRunner:
             if "xl" not in self.profile.id.lower():
                 load_kwargs["safety_checker"] = None
                 load_kwargs["requires_safety_checker"] = False
+                load_kwargs["feature_extractor"] = None
             try:
                 pipe = AutoPipelineForImage2Image.from_pretrained(
                     self.profile.model_id, **load_kwargs
@@ -105,6 +106,7 @@ class Img2ImgRunner:
             except TypeError:
                 load_kwargs.pop("safety_checker", None)
                 load_kwargs.pop("requires_safety_checker", None)
+                load_kwargs.pop("feature_extractor", None)
                 pipe = AutoPipelineForImage2Image.from_pretrained(
                     self.profile.model_id, **load_kwargs
                 )
