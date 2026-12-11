@@ -89,7 +89,24 @@ Executed via CLI against a 6-image heterogeneous controlled dataset ZIP (3 RGB P
   - Live `SIGTERM` crash recovery on `sd15_img2img` (`s = 0.10`, killed at `2/6`) resumed with `resumed_skipped_count=2`, completed `6/6`, and passed `verify-zip`.
   - Live Gradio UI executed `sd15_img2img` at custom `s = 0.17` (`6/6`, previews rendered, `Jobs` tab auto-refreshed without manual `Refresh`, `.file-preview` row contrast verified).
 
-## 6. Pending Hardware & Checkpoint Validations
+## 6. Offline Model Bundle Export, USB Transfer & Air-Gapped Import
+
+Executed via `LAUNDERLAB_RUN_MODEL_TESTS=1 .venv/bin/pytest tests/integration/test_offline_transfer.py -k real_rtx5050 -v -s` on `NVIDIA GeForce RTX 5050 Laptop GPU` (`1 passed, 2 deselected` in `25.40s`):
+
+- Exported validated **`sd15_vae`** and **`sd15_img2img`** snapshots into a portable `.tar.zst` bundle (`bundle.json` + `checksums.sha256` + `README.txt` + required weights, omitting datasets/jobs/outputs/`.venv`/`safety_checker/`).
+- Imported into an isolated empty `LAUNDERLAB_DATA_ROOT` and `LAUNDERLAB_MODEL_CACHE` under strict offline enforcement (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `DIFFUSERS_OFFLINE=1`, and unreachable `HF_ENDPOINT=http://127.0.0.1:9`).
+- Verified CUDA loadability and dry-runs on imported files, processed test images completely offline at `s = 0.00` (`sd15_vae`) and `s = 0.10` (`sd15_img2img`), and passed `verify_output_zip(...).verified=True` on both outputs.
+
+| Profile | Inference Validated (RTX 5050) | Offline Bundle Transfer Status |
+|---|---|---|
+| `sd15_vae` | Physically validated (`s = 0.00`) | **Physically verified end-to-end** (`export -> import -> dry-run -> process`) |
+| `sd15_img2img` | Physically validated (`s = 0.05..0.50`) | **Physically verified end-to-end** (`export -> import -> dry-run -> process`) |
+| `sd21_vae` | Physically validated (`s = 0.00`) | Implemented (not physically round-trip validated) |
+| `sd21_img2img` | Physically validated (`s = 0.05..0.50`) | Implemented (not physically round-trip validated) |
+| `sdxl_vae` | Physically validated (`s = 0.00`, `float32`) | Implemented (not physically round-trip validated) |
+| `sdxl_img2img` | Experimental (`blocked` on 4–6 GB) | Implemented & cross-machine simulated only (not physically validated) |
+
+## 7. Pending Hardware & Checkpoint Validations
 
 - **Experimental / unbenchmarked profile:** `sdxl_img2img` (`stabilityai/stable-diffusion-xl-base-1.0`) remains experimental (`Optional`) pending live weight download and GPU benchmark.
 - **Physical hardware not present during testing:** RTX 3050 4 GB and RTX 3050 6 GB laptops. Low-VRAM capability classification, `batch_size=1` caps, and bundle recommendations for 4 GB / 6 GB GPUs are verified via unit tests, not physical laptop runs.

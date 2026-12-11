@@ -35,7 +35,7 @@ On launch, LaunderLab quietly checks your hardware, CUDA availability, local mod
    - **Step 5 — Advanced options:** Collapsed accordion for inference steps, scheduler, seed policy, batch size, output format, padding/resize policy, device/offload overrides, and post-processing.
    - **Step 6 — Review and run:** Clear summary card, confirmation checkbox, **Start processing**, live progress bar/speed/ETA, Original/Laundered/Diff previews, **Download ZIP** / **Download manifest**, and collapsed **View logs**.
 3. **Jobs:** Visual job cards for active, paused, completed, and failed jobs with **Resume job**, **Download ZIP**, **Open folder**, **View manifest**, **Retry failed**, **Package ZIP**, **Delete**, and collapsed **View logs & technical details**.
-4. **Settings:** Four organized groups — **Storage** (`Data directory`, `Model cache directory`, `Temporary-file retention`, **Open data folder**, **Save changes**), **Models** (**Validate models**, **Download recommended models**, **Manage downloaded models**), **Hardware** (**Run hardware check**, collapsed **View technical details**), and **Danger zone** (**Clear temporary files**, and **Reset application data** requiring exact `DELETE` confirmation).
+4. **Settings:** Four organized groups — **Storage** (`Data directory`, `Model cache directory`, `Temporary-file retention`, **Open data folder**, **Save changes**), **Models** (**Validate models**, **Download recommended models**, **Verify cached models (offline)**, **Manage downloaded models**, and **Offline model transfer (USB / air-gapped bundle)** to export/verify/import portable `.tar.zst`/`.tar.gz` bundles), **Hardware** (**Run hardware check**, collapsed **View technical details**), and **Danger zone** (**Clear temporary files**, and **Reset application data** requiring exact `DELETE` confirmation).
 
 ---
 
@@ -52,6 +52,13 @@ python -m launderlab list-models
 # First-run setup automation
 python -m launderlab setup --bundle recommended --download --accept-licenses
 python -m launderlab setup --bundle skip
+
+# Portable offline model bundles (USB transfer without internet access)
+python -m launderlab models list
+python -m launderlab models export --profiles sd15_vae,sd15_img2img --output launderlab_models_sd15.tar.zst --yes
+python -m launderlab models import --input launderlab_models_sd15.tar.zst --offline
+python -m launderlab models verify
+python -m launderlab models verify --input launderlab_models_sd15.tar.zst
 
 # Dataset preflight & runtime estimation
 python -m launderlab validate --input data/real_images.zip

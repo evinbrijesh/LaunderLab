@@ -93,5 +93,6 @@ The Hugging Face cache defaults to `~/.cache/huggingface/hub/` (if present) or `
 ## 5. Model Downloads & Offline Usage
 
 - Weights are **not** bundled with the repository and are never downloaded automatically without user consent.
-- Use the first-run **Setup & Models** tab or `python -m launderlab setup --bundle recommended --download --accept-licenses`.
+- Use the first-run **Home** setup screen, **Settings -> Models**, or `python -m launderlab setup --bundle recommended --download --accept-licenses`.
+- On offline computers, **do not copy `.venv`** from another machine — copying model files transfers weights/configs only and does **not** install Python, PyTorch, or CUDA drivers. Create `.venv` locally on the target machine first, then import an exported portable model bundle via **Settings -> Models -> Offline model transfer** or `python -m launderlab models import --input <bundle> --offline` (see [offline-model-transfer.md](offline-model-transfer.md)).
 - Upstream Stable Diffusion licences apply. See [model-profiles.md](model-profiles.md).

@@ -2,7 +2,7 @@
 
 **LaunderLab** is a local-only, hardware-aware research application for generating reproducible Stable Diffusion-laundered image datasets for forensic detection studies.
 
-**Current validation scope:** Working local release candidate validated on an 8 GB `NVIDIA GeForce RTX 5050 Laptop GPU` across `sd15_vae`, `sd15_img2img`, `sd21_vae`, `sd21_img2img`, and `sdxl_vae` (`512 × 512` benchmarks, fresh-clone `./start.sh`, and crash recovery verified); `sdxl_img2img` remains an unbenchmarked experimental profile and physical RTX 3050 4 GB/6 GB laptop runs are pending.
+**Current validation scope:** LaunderLab supports local dataset generation and portable offline export and import of validated Stable Diffusion model bundles. Inference across `sd15_vae`, `sd15_img2img`, `sd21_vae`, `sd21_img2img`, and `sdxl_vae` (`512 × 512`), plus offline export/import for **`sd15_vae`** and **`sd15_img2img`**, have been physically verified on an 8 GB `NVIDIA GeForce RTX 5050 Laptop GPU`. Offline transfer for SD 2.1/SDXL, `sdxl_img2img` live execution, and physical RTX 3050 4 GB/6 GB compatibility are implemented or simulated cleanly and still require physical hardware validation.
 
 > **Scope note:** LaunderLab is strictly a dataset-generation tool for detection research. It does not implement image-protection perturbations, detector training, user accounts, telemetry, or public hosting.
 
@@ -43,9 +43,12 @@ Open `http://127.0.0.1:7860` in your browser. The UI automatically checks your h
 
 ---
 
-## Persistent Workspace & Privacy
+## Persistent Workspace, Privacy & Offline Portability
 
 - **Persistent storage:** Downloaded models, jobs, checkpoints (`progress.json`, `state.json`), outputs, logs, and `setup.json` are stored outside `.venv` (`~/.local/share/launderlab` on Linux, `%LOCALAPPDATA%\LaunderLab` on Windows, `~/Library/Application Support/LaunderLab` on macOS). Closing or restarting preserves all jobs and models.
+- **Offline model transfer vs. offline first-time installation:**
+  - **Offline model transfer** moves validated Stable Diffusion weights and configs (`.tar.zst` / `.tar.gz` bundles) via USB (`python -m launderlab models export` -> `python -m launderlab models import --offline` or **Settings -> Models**). It requires **zero internet access** for model files once LaunderLab's environment is installed.
+  - **First-time software installation** (`./start.sh` or `pip install -e .` inside `.venv`) installs Python packages, PyTorch, and CUDA wheels and normally requires internet access (or a separate local wheelhouse). **Importing a model bundle does not install Python, PyTorch, or CUDA dependencies.** See [docs/offline-model-transfer.md](docs/offline-model-transfer.md).
 - **Local-only:** Gradio binds strictly to `127.0.0.1` with `share=False` and `analytics_enabled=False`. Zero telemetry is sent and no images leave your machine.
 
 ---
@@ -73,5 +76,6 @@ See [docs/usage.md](docs/usage.md) for the complete GUI walkthrough and full CLI
 - GUI & Advanced CLI usage: [docs/usage.md](docs/usage.md)
 - Manifest & lineage schema: [docs/manifest-schema.md](docs/manifest-schema.md)
 - Model profiles, bundles & hardware policy: [docs/model-profiles.md](docs/model-profiles.md)
+- Offline model export, USB transfer & air-gapped import: [docs/offline-model-transfer.md](docs/offline-model-transfer.md)
 - Troubleshooting common errors: [docs/troubleshooting.md](docs/troubleshooting.md)
 - Live GPU smoke-test report: [docs/smoke-test-report.md](docs/smoke-test-report.md)

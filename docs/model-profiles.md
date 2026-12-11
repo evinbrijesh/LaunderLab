@@ -42,3 +42,20 @@ If your GPU or PyTorch version changes, previous runtime validations are invalid
 | RTX 3050 4 GB | `sd15_vae`, `sd15_img2img` | `sd21_vae` | `sd21_img2img` (not rec), `sdxl_img2img` (blocked) |
 | RTX 3050 6 GB | `sd15_vae`, `sd15_img2img`, `sd21_vae` | `sd21_img2img`, `sdxl_vae` | `sdxl_img2img` (blocked) |
 | RTX 5050 8 GB | `sd15_vae`, `sd15_img2img`, `sd21_vae`, `sd21_img2img`, `sdxl_vae` | `sdxl_img2img` (`experimental`) | — |
+
+---
+
+## Component File Scope & Offline Transfer Validation Matrix
+
+- **VAE-only profiles** (`sd15_vae`, `sd21_vae`, `sdxl_vae`) package only the VAE config and weights.
+- **`img2img` profiles** (`sd15_img2img`, `sd21_img2img`, `sdxl_img2img`) package `model_index.json`, `vae/`, `unet/`, `text_encoder/` (plus `_2` for SDXL), `tokenizer/` (plus `_2`), and `scheduler/` while omitting unused `safety_checker/` weights.
+- When importing an offline bundle onto a different computer, LaunderLab verifies every file checksum cleanly first and then recalculates **Hardware compatible** and **Runtime-validated** for the target machine. See [offline-model-transfer.md](offline-model-transfer.md).
+
+| Profile ID | Live GPU Inference (RTX 5050) | Offline Bundle Transfer Status |
+|---|---|---|
+| `sd15_vae` | Physically validated | Physically round-trip validated (`HF_HUB_OFFLINE=1`) |
+| `sd15_img2img` | Physically validated | Physically round-trip validated (`HF_HUB_OFFLINE=1`) |
+| `sd21_vae` | Physically validated | Implemented (not physically round-trip validated yet) |
+| `sd21_img2img` | Physically validated | Implemented (not physically round-trip validated yet) |
+| `sdxl_vae` | Physically validated (`float32`) | Implemented (not physically round-trip validated yet) |
+| `sdxl_img2img` | Experimental (`blocked` on 4–6 GB) | Implemented (unit/mock simulated only; not physically validated) |

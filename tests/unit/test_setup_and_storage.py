@@ -312,6 +312,13 @@ def test_partial_img2img_cache_requires_weights_and_allow_patterns(tmp_path: Pat
     partial = inspect_model_cache_for_profile(prof, hub_cache_dir=hub_dir)
     assert partial.cached is False
 
+    (snap / "scheduler").mkdir(parents=True)
+    (snap / "text_encoder").mkdir(parents=True)
+    (snap / "tokenizer").mkdir(parents=True)
+    (snap / "scheduler" / "scheduler_config.json").write_text("{}", encoding="utf-8")
+    (snap / "text_encoder" / "config.json").write_text("{}", encoding="utf-8")
+    (snap / "text_encoder" / "model.safetensors").write_bytes(b"te")
+    (snap / "tokenizer" / "tokenizer_config.json").write_text("{}", encoding="utf-8")
     (snap / "unet" / "diffusion_pytorch_model.safetensors").write_bytes(b"unet")
     (snap / "vae" / "diffusion_pytorch_model.safetensors").write_bytes(b"vae")
     complete = inspect_model_cache_for_profile(prof, hub_cache_dir=hub_dir)
