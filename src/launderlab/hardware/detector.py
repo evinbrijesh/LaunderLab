@@ -104,6 +104,8 @@ def get_hf_hub_cache_dir() -> Path:
 def inspect_model_cache_for_profile(
     profile: ModelProfile,
     hub_cache_dir: Path | None = None,
+    *,
+    allow_pickle_weights: bool = False,
 ) -> ModelCacheEntry:
     """Check whether a profile's model weights exist locally in Hugging Face cache."""
     cache_root = hub_cache_dir or get_hf_hub_cache_dir()
@@ -136,7 +138,11 @@ def inspect_model_cache_for_profile(
     snapshot = sorted(snapshots)[-1]
     from launderlab.setup.downloader import verify_required_model_files
 
-    cached, missing = verify_required_model_files(profile, snapshot)
+    cached, missing = verify_required_model_files(
+        profile,
+        snapshot,
+        allow_pickle_weights=allow_pickle_weights,
+    )
 
     notes = (
         "Cached locally and ready for offline use."

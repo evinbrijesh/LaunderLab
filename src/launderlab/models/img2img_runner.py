@@ -56,6 +56,7 @@ class Img2ImgRunner:
         enable_cpu_offload: bool = False,
         enable_vae_slicing: bool = True,
         enable_attention_slicing: bool = True,
+        allow_pickle_weights: bool = False,
         pipeline: Any | None = None,
     ) -> None:
         if profile.mode != "img2img":
@@ -71,6 +72,7 @@ class Img2ImgRunner:
         self.enable_cpu_offload = enable_cpu_offload
         self.enable_vae_slicing = enable_vae_slicing
         self.enable_attention_slicing = enable_attention_slicing
+        self.allow_pickle_weights = allow_pickle_weights
         self._pipe = pipeline
         self._torch_dtype: Any = None
         self.resolved_dtype_name: str = dtype
@@ -89,6 +91,7 @@ class Img2ImgRunner:
         load_kwargs: dict[str, Any] = {
             "torch_dtype": self._torch_dtype,
             "local_files_only": self.local_files_only,
+            "use_safetensors": not self.allow_pickle_weights,
         }
         if self.cache_dir:
             load_kwargs["cache_dir"] = self.cache_dir

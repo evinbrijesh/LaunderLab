@@ -83,6 +83,7 @@ class VaeRunner:
         local_files_only: bool = False,
         cache_dir: str | Path | None = None,
         enable_vae_slicing: bool = True,
+        allow_pickle_weights: bool = False,
         vae: Any | None = None,
     ) -> None:
         if profile.mode != "vae_encode_decode":
@@ -96,6 +97,7 @@ class VaeRunner:
         self.local_files_only = local_files_only
         self.cache_dir = str(cache_dir) if cache_dir is not None else None
         self.enable_vae_slicing = enable_vae_slicing
+        self.allow_pickle_weights = allow_pickle_weights
         self._vae = vae
         self._torch_dtype: Any = None
         self.resolved_dtype_name: str = dtype
@@ -122,6 +124,7 @@ class VaeRunner:
         load_kwargs: dict[str, Any] = {
             "torch_dtype": self._torch_dtype,
             "local_files_only": self.local_files_only,
+            "use_safetensors": not self.allow_pickle_weights,
         }
         if self.cache_dir:
             load_kwargs["cache_dir"] = self.cache_dir

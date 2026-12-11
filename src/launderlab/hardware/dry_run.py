@@ -52,6 +52,7 @@ def run_profile_dry_run(
     dtype: str | None = None,
     device: str | None = None,
     allow_download: bool = False,
+    allow_pickle_weights: bool = False,
     cache_dir: str | Path | None = None,
     runner_factory: Callable[[ModelProfile, str, str, bool], Any] | None = None,
 ) -> DryRunResult:
@@ -120,6 +121,7 @@ def run_profile_dry_run(
                     local_files_only=not allow_download,
                     cache_dir=cache_dir,
                     enable_vae_slicing=profile.supports_vae_slicing,
+                    allow_pickle_weights=allow_pickle_weights,
                 )
             else:
                 runner = Img2ImgRunner(
@@ -131,6 +133,7 @@ def run_profile_dry_run(
                     enable_cpu_offload=use_offload,
                     enable_vae_slicing=profile.supports_vae_slicing,
                     enable_attention_slicing=profile.supports_attention_slicing,
+                    allow_pickle_weights=allow_pickle_weights,
                 )
             runner.load()
 

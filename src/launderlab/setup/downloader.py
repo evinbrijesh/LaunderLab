@@ -32,7 +32,12 @@ class DownloadResult:
         return asdict(self)
 
 
-def _pick_component_weight_files(comp_dir: Path, stem_prefix: str) -> list[Path]:
+def _pick_component_weight_files(
+    comp_dir: Path,
+    stem_prefix: str,
+    *,
+    allow_pickle_weights: bool = False,
+) -> list[Path]:
     """Select canonical weight files for one component directory without duplicate formats."""
     safetensors_std = sorted(
         p
@@ -44,6 +49,8 @@ def _pick_component_weight_files(comp_dir: Path, stem_prefix: str) -> list[Path]
     safetensors_fp16 = sorted(p for p in comp_dir.glob(f"{stem_prefix}*.safetensors") if p.is_file())
     if safetensors_fp16:
         return safetensors_fp16
+    if not allow_pickle_weights:
+        return []
     bin_std = sorted(
         p
         for p in comp_dir.glob(f"{stem_prefix}*.bin")
@@ -54,7 +61,12 @@ def _pick_component_weight_files(comp_dir: Path, stem_prefix: str) -> list[Path]
     return sorted(p for p in comp_dir.glob(f"{stem_prefix}*.bin") if p.is_file())
 
 
-def collect_required_profile_files(profile: ModelProfile, snapshot_dir: Path) -> list[Path]:
+def collect_required_profile_files(
+    profile: ModelProfile,
+    snapshot_dir: Path,
+    *,
+    allow_pickle_weights: bool = False,
+) -> list[Path]:
     """Return ordered list of required files inside a snapshot for export/verification."""
     collected: list[Path] = []
     if profile.mode == "vae_encode_decode":
@@ -62,7 +74,11 @@ def collect_required_profile_files(profile: ModelProfile, snapshot_dir: Path) ->
         cfg = target / "config.json"
         if cfg.is_file():
             collected.append(cfg)
-        collected.extend(_pick_component_weight_files(target, "diffusion_pytorch_model"))
+        collected.extend(
+            _pick_component_weight_files(
+                target, "diffusion_pytorch_model", allow_pickle_weights=allow_pickle_weights
+            )
+        )
         return collected
 
     import json
@@ -83,7 +99,11 @@ def collect_required_profile_files(profile: ModelProfile, snapshot_dir: Path) ->
             cfg = comp_dir / "config.json"
             if cfg.is_file():
                 collected.append(cfg)
-            collected.extend(_pick_component_weight_files(comp_dir, "diffusion_pytorch_model"))
+            collected.extend(
+                _pick_component_weight_files(
+                    comp_dir, "diffusion_pytorch_model", allow_pickle_weights=allow_pickle_weights
+                )
+            )
 
     sched_dir = snapshot_dir / "scheduler"
     if sched_dir.is_dir():
@@ -98,9 +118,13 @@ def collect_required_profile_files(profile: ModelProfile, snapshot_dir: Path) ->
             cfg = te_dir / "config.json"
             if cfg.is_file():
                 collected.append(cfg)
-            weights = _pick_component_weight_files(te_dir, "model")
+            weights = _pick_component_weight_files(
+                te_dir, "model", allow_pickle_weights=allow_pickle_weights
+            )
             if not weights:
-                weights = _pick_component_weight_files(te_dir, "pytorch_model")
+                weights = _pick_component_weight_files(
+                    te_dir, "pytorch_model", allow_pickle_weights=allow_pickle_weights
+                )
             collected.extend(weights)
 
     tokenizers = ["tokenizer"]
@@ -132,14 +156,21 @@ def collect_required_profile_files(profile: ModelProfile, snapshot_dir: Path) ->
     return unique
 
 
-def verify_required_model_files(profile: ModelProfile, snapshot_dir: Path) -> tuple[bool, list[str]]:
+def verify_required_model_files(
+    profile: ModelProfile,
+    snapshot_dir: Path,
+    *,
+    allow_pickle_weights: bool = False,
+) -> tuple[bool, list[str]]:
     """Verify that all required configuration and weight files exist in a snapshot."""
     missing: list[str] = []
     if profile.mode == "vae_encode_decode":
         target = snapshot_dir / profile.vae_subfolder if profile.vae_subfolder else snapshot_dir
         if not (target / "config.json").is_file():
             missing.append(f"{target}/config.json")
-        if not _pick_component_weight_files(target, "diffusion_pytorch_model"):
+        if not _pick_component_weight_files(
+            target, "diffusion_pytorch_model", allow_pickle_weights=allow_pickle_weights
+        ):
             missing.append(f"{target}/diffusion_pytorch_model.safetensors")
         return len(missing) == 0, missing
 
@@ -165,7 +196,9 @@ def verify_required_model_files(profile: ModelProfile, snapshot_dir: Path) -> tu
             continue
         if not (sub_dir / "config.json").is_file():
             missing.append(f"{sub}/config.json")
-        if not _pick_component_weight_files(sub_dir, "diffusion_pytorch_model"):
+        if not _pick_component_weight_files(
+            sub_dir, "diffusion_pytorch_model", allow_pickle_weights=allow_pickle_weights
+        ):
             missing.append(f"{sub}/diffusion_pytorch_model.safetensors")
 
     sched_dir = snapshot_dir / "scheduler"
@@ -183,8 +216,10 @@ def verify_required_model_files(profile: ModelProfile, snapshot_dir: Path) -> tu
         if not (te_dir / "config.json").is_file():
             missing.append(f"{te}/config.json")
         if not (
-            _pick_component_weight_files(te_dir, "model")
-            or _pick_component_weight_files(te_dir, "pytorch_model")
+            _pick_component_weight_files(te_dir, "model", allow_pickle_weights=allow_pickle_weights)
+            or _pick_component_weight_files(
+                te_dir, "pytorch_model", allow_pickle_weights=allow_pickle_weights
+            )
         ):
             missing.append(f"{te}/model.safetensors")
 
@@ -205,12 +240,17 @@ def verify_required_model_files(profile: ModelProfile, snapshot_dir: Path) -> tu
     return len(missing) == 0, missing
 
 
-def _allow_patterns_for_profile(profile: ModelProfile) -> list[str] | None:
+def _allow_patterns_for_profile(
+    profile: ModelProfile,
+    *,
+    allow_pickle_weights: bool = False,
+) -> list[str] | None:
     if profile.mode == "vae_encode_decode":
-        if profile.vae_subfolder:
-            sub = profile.vae_subfolder.strip("/")
-            return [f"{sub}/config.json", f"{sub}/diffusion_pytorch_model*.safetensors", f"{sub}/diffusion_pytorch_model*.bin"]
-        return ["config.json", "diffusion_pytorch_model*.safetensors", "diffusion_pytorch_model*.bin"]
+        sub = f"{profile.vae_subfolder.strip('/')}/" if profile.vae_subfolder else ""
+        patterns = [f"{sub}config.json", f"{sub}diffusion_pytorch_model*.safetensors"]
+        if allow_pickle_weights:
+            patterns.append(f"{sub}diffusion_pytorch_model*.bin")
+        return patterns
 
     # Skip legacy safety_checker & non-PyTorch weights for img2img pipelines.
     return [
@@ -231,6 +271,7 @@ def download_profile_weights(
     *,
     model_cache_dir: Path,
     models_dir: Path,
+    allow_pickle_weights: bool = False,
     progress_callback: Callable[[str, str], None] | None = None,
     snapshot_download_fn: Callable[..., str] | None = None,
 ) -> DownloadResult:
@@ -238,10 +279,18 @@ def download_profile_weights(
     model_cache_dir.mkdir(parents=True, exist_ok=True)
     models_dir.mkdir(parents=True, exist_ok=True)
 
-    existing = inspect_model_cache_for_profile(profile, hub_cache_dir=model_cache_dir)
+    existing = inspect_model_cache_for_profile(
+        profile,
+        hub_cache_dir=model_cache_dir,
+        allow_pickle_weights=allow_pickle_weights,
+    )
     if existing.cached and existing.snapshot_path:
         snap = Path(existing.snapshot_path)
-        ok, _ = verify_required_model_files(profile, snap)
+        ok, _ = verify_required_model_files(
+            profile,
+            snap,
+            allow_pickle_weights=allow_pickle_weights,
+        )
         if ok:
             if progress_callback:
                 progress_callback(profile.id, f"Already cached at {snap}")
@@ -278,22 +327,31 @@ def download_profile_weights(
         else:
             dl_fn = snapshot_download_fn
 
+        ignore_list = [
+            "*.ckpt",
+            "*.onnx*",
+            "*.msgpack",
+            "*.h5",
+            "*.ot",
+            "flax*",
+            "*.fp16.safetensors",
+            "*.fp16.bin",
+        ]
+        if not allow_pickle_weights:
+            ignore_list.append("*.bin")
+        dl_kwargs: dict[str, Any] = {
+            "repo_id": repo_id,
+            "cache_dir": str(model_cache_dir),
+            "allow_patterns": _allow_patterns_for_profile(
+                profile, allow_pickle_weights=allow_pickle_weights
+            ),
+            "ignore_patterns": ignore_list,
+        }
+        if profile.pinned_revision:
+            dl_kwargs["revision"] = profile.pinned_revision
+
         try:
-            snap_dir_str = dl_fn(
-                repo_id=repo_id,
-                cache_dir=str(model_cache_dir),
-                allow_patterns=_allow_patterns_for_profile(profile),
-                ignore_patterns=[
-                    "*.ckpt",
-                    "*.onnx*",
-                    "*.msgpack",
-                    "*.h5",
-                    "*.ot",
-                    "flax*",
-                    "*.fp16.safetensors",
-                    "*.fp16.bin",
-                ],
-            )
+            snap_dir_str = dl_fn(**dl_kwargs)
         except Exception as exc:
             raise SetupError(
                 f"Failed downloading '{profile.id}' ({repo_id}): {exc}. "

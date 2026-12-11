@@ -189,11 +189,16 @@ def validate_downloaded_profile(
     *,
     model_cache_dir: Path,
     state_path: Path,
+    allow_pickle_weights: bool = False,
     runner_factory: Callable[[ModelProfile, str, str, bool], Any] | None = None,
 ) -> ModelCacheRecord:
     """Verify loadability and run a single-image dry-run for a cached model profile."""
     records = load_model_cache_state(state_path)
-    cache_entry = inspect_model_cache_for_profile(profile, hub_cache_dir=model_cache_dir)
+    cache_entry = inspect_model_cache_for_profile(
+        profile,
+        hub_cache_dir=model_cache_dir,
+        allow_pickle_weights=allow_pickle_weights,
+    )
     if runner_factory is None and not cache_entry.cached:
         rec = records.get(profile.id) or ModelCacheRecord(
             profile=profile.id,
@@ -238,6 +243,7 @@ def validate_downloaded_profile(
                     local_files_only=True,
                     cache_dir=model_cache_dir,
                     enable_vae_slicing=capability.use_vae_slicing,
+                    allow_pickle_weights=allow_pickle_weights,
                 )
             else:
                 runner = Img2ImgRunner(
@@ -249,6 +255,7 @@ def validate_downloaded_profile(
                     enable_cpu_offload=capability.use_cpu_offload,
                     enable_vae_slicing=capability.use_vae_slicing,
                     enable_attention_slicing=capability.use_attention_slicing,
+                    allow_pickle_weights=allow_pickle_weights,
                 )
         if hasattr(runner, "load"):
             runner.load()
@@ -293,6 +300,7 @@ def validate_downloaded_profile(
         dtype=dtype,
         device=device,
         allow_download=False,
+        allow_pickle_weights=allow_pickle_weights,
         cache_dir=model_cache_dir,
         runner_factory=runner_factory,
     )

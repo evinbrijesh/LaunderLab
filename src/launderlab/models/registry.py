@@ -121,6 +121,7 @@ class ModelProfile:
     supports_cpu_offload: bool = False
     supports_vae_slicing: bool = True
     supports_attention_slicing: bool = False
+    pinned_revision: str | None = None
     notes: str = ""
 
     @classmethod
@@ -167,6 +168,7 @@ class ModelProfile:
             supports_cpu_offload=bool(data.get("supports_cpu_offload", False)),
             supports_vae_slicing=bool(data.get("supports_vae_slicing", True)),
             supports_attention_slicing=bool(data.get("supports_attention_slicing", False)),
+            pinned_revision=str(data["pinned_revision"]) if data.get("pinned_revision") else None,
             notes=str(data.get("notes", "")),
         )
 

@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw
 
 from launderlab.cli import main as cli_main
 from launderlab.config import AppSettings, JobConfig, load_app_settings, save_app_settings
+from launderlab.errors import ArchiveSafetyError, SetupError
 from launderlab.hardware.capability import evaluate_profile_capability
 from launderlab.hardware.detector import (
     SystemCapabilities,
@@ -550,3 +551,75 @@ def test_real_rtx5050_offline_sd15_export_import_and_process(
         prog, pkg = mgr.run_job(jdir, system=offline_sys, capability=cap)
         assert prog.state == "completed"
         assert pkg is not None and verify_output_zip(pkg.zip_path).verified
+
+
+def test_offline_bundle_blocks_pickle_bin_by_default_and_supports_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mock_sys = _mock_system(tmp_path)
+    monkeypatch.setattr("launderlab.setup.offline_bundle.detect_system_capabilities", lambda **kw: mock_sys)
+
+    reg = load_model_registry()
+    prof = reg.get("sd15_vae")
+    assert prof.pinned_revision is not None
+
+    src_data = tmp_path / "src_data"
+    src_cache = tmp_path / "src_cache"
+    paths = resolve_storage_paths(data_root=src_data, model_cache_dir=src_cache)
+    ensure_storage_dirs(paths)
+
+    repo_dir = src_cache / f"models--{prof.vae_id.replace('/', '--')}"
+    rev = "b" * 40
+    snap_dir = repo_dir / "snapshots" / rev
+    (repo_dir / "refs").mkdir(parents=True, exist_ok=True)
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    (repo_dir / "refs" / "main").write_text(rev, encoding="utf-8")
+    (snap_dir / "config.json").write_text('{"_class_name": "AutoencoderKL"}', encoding="utf-8")
+    (snap_dir / "diffusion_pytorch_model.bin").write_bytes(b"pickle-weights-payload")
+
+    _mark_validated(prof, snap_dir, paths.model_state_path, validated=True)
+
+    bundle_tar = tmp_path / "legacy_bin_bundle.tar.gz"
+    with pytest.raises((SetupError, ArchiveSafetyError)):
+        export_model_bundle(
+            ["sd15_vae"],
+            bundle_tar,
+            data_root=src_data,
+            model_cache_dir=src_cache,
+            auto_confirm=True,
+            allow_pickle_weights=False,
+        )
+
+    exp = export_model_bundle(
+        ["sd15_vae"],
+        bundle_tar,
+        data_root=src_data,
+        model_cache_dir=src_cache,
+        auto_confirm=True,
+        allow_pickle_weights=True,
+    )
+    assert Path(exp.archive_path).is_file()
+
+    dst_data = tmp_path / "dst_data"
+    dst_cache = tmp_path / "dst_cache"
+
+    with pytest.raises(ArchiveSafetyError, match="safetensors|pickle"):
+        import_model_bundle(
+            bundle_tar,
+            data_root=dst_data,
+            model_cache_dir=dst_cache,
+            system=mock_sys,
+            runner_factory=lambda p, d, dt, lo: _DummyOfflineRunner(p, d, dt, lo),
+            allow_pickle_weights=False,
+        )
+
+    imp = import_model_bundle(
+        bundle_tar,
+        data_root=dst_data,
+        model_cache_dir=dst_cache,
+        run_dry_run=True,
+        system=mock_sys,
+        runner_factory=lambda p, d, dt, lo: _DummyOfflineRunner(p, d, dt, lo),
+        allow_pickle_weights=True,
+    )
+    assert imp.results[0].final_status == "Ready"

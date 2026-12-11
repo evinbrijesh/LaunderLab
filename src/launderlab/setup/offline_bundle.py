@@ -57,8 +57,8 @@ MAX_BUNDLE_ARCHIVE_BYTES = 64 * 1024**3
 MAX_BUNDLE_EXTRACTED_BYTES = 128 * 1024**3
 MAX_BUNDLE_FILES = 10_000
 SAFE_HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-ALLOWED_MODEL_SUFFIXES = {".json", ".safetensors", ".bin", ".txt", ".model", ".vocab"}
-DISALLOWED_BUNDLE_SUFFIXES = {".py", ".sh", ".bat", ".ps1", ".pkl", ".pickle", ".ckpt", ".exe", ".so", ".dll"}
+ALLOWED_MODEL_SUFFIXES = {".json", ".safetensors", ".txt", ".model", ".vocab"}
+DISALLOWED_BUNDLE_SUFFIXES = {".py", ".sh", ".bat", ".ps1", ".pkl", ".pickle", ".ckpt", ".bin", ".exe", ".so", ".dll"}
 
 
 @dataclass(frozen=True)
@@ -426,7 +426,7 @@ def _strip_optional_wrapper(names: list[str]) -> str | None:
     return None
 
 
-def _validate_bundle_relpath(rel_path: str) -> None:
+def _validate_bundle_relpath(rel_path: str, *, allow_pickle_weights: bool = False) -> None:
     if rel_path in {"bundle.json", "checksums.sha256", "README.txt"}:
         return
     parts = PurePosixPath(rel_path).parts
@@ -436,7 +436,14 @@ def _validate_bundle_relpath(rel_path: str) -> None:
         )
     filename = parts[-1]
     suffix = Path(filename).suffix.lower()
+    if suffix == ".bin" and allow_pickle_weights:
+        return
     if suffix in DISALLOWED_BUNDLE_SUFFIXES:
+        if suffix == ".bin":
+            raise ArchiveSafetyError(
+                f"Pickle weight file '.bin' rejected in offline bundle by default (code-execution risk): "
+                f"'{rel_path}'. Use .safetensors weights or pass --allow-pickle-weights explicitly."
+            )
         raise ArchiveSafetyError(
             f"Disallowed file type '{suffix}' rejected in model bundle: '{rel_path}'."
         )
@@ -507,6 +514,7 @@ def plan_model_export(
     data_root: str | Path | None = None,
     model_cache_dir: str | Path | None = None,
     require_validated: bool = True,
+    allow_pickle_weights: bool = False,
     registry: ModelRegistry | None = None,
     system: SystemCapabilities | None = None,
 ) -> BundleExportPlan:
@@ -539,6 +547,8 @@ def plan_model_export(
         model_cache_dir=paths.model_cache_dir,
         system=sys_info,
         registry=reg,
+        allow_pickle_weights=allow_pickle_weights,
+        persist=False,
     )
 
     items: list[ExportPlanItem] = []
@@ -547,16 +557,22 @@ def plan_model_export(
     for pid in ordered_ids:
         prof = reg.get(pid)
         rec = records.get(pid)
-        entry = inspect_model_cache_for_profile(prof, hub_cache_dir=paths.model_cache_dir)
+        entry = inspect_model_cache_for_profile(
+            prof,
+            hub_cache_dir=paths.model_cache_dir,
+            allow_pickle_weights=allow_pickle_weights,
+        )
         if not entry.cached or not entry.snapshot_path:
             raise SetupError(
                 f"Cannot export '{pid}': model files are incomplete or not downloaded in {paths.model_cache_dir}."
             )
         snap_dir = Path(entry.snapshot_path)
-        ok, missing = verify_required_model_files(prof, snap_dir)
+        ok, missing = verify_required_model_files(
+            prof, snap_dir, allow_pickle_weights=allow_pickle_weights
+        )
         if not ok:
             raise SetupError(
-                f"Cannot export '{pid}': required model files are missing ({', '.join(missing[:4])})."
+                f"Cannot export '{pid}': required safetensors/config files are missing ({', '.join(missing[:4])})."
             )
         if require_validated and (rec is None or not rec.runtime_validated):
             raise SetupError(
@@ -564,7 +580,9 @@ def plan_model_export(
                 "Validate models first in Settings or via 'python -m launderlab setup' / 'python -m launderlab models verify'."
             )
 
-        req_paths = collect_required_profile_files(prof, snap_dir)
+        req_paths = collect_required_profile_files(
+            prof, snap_dir, allow_pickle_weights=allow_pickle_weights
+        )
         if not req_paths:
             raise SetupError(f"Cannot export '{pid}': no required files found under {snap_dir}.")
 
@@ -704,6 +722,7 @@ def export_model_bundle(
     data_root: str | Path | None = None,
     model_cache_dir: str | Path | None = None,
     require_validated: bool = True,
+    allow_pickle_weights: bool = False,
     auto_confirm: bool = False,
     confirm_callback: Callable[[BundleExportPlan], bool] | None = None,
     registry: ModelRegistry | None = None,
@@ -716,6 +735,7 @@ def export_model_bundle(
         data_root=data_root,
         model_cache_dir=model_cache_dir,
         require_validated=require_validated,
+        allow_pickle_weights=allow_pickle_weights,
         registry=registry,
         system=system,
     )
@@ -883,6 +903,7 @@ def _extract_and_verify_bundle(
     *,
     max_archive_bytes: int = MAX_BUNDLE_ARCHIVE_BYTES,
     max_extracted_bytes: int = MAX_BUNDLE_EXTRACTED_BYTES,
+    allow_pickle_weights: bool = False,
     registry: ModelRegistry | None = None,
 ) -> tuple[BundleManifest, dict[str, str], str]:
     """Safely unpack untrusted offline bundle to staging_dir and verify every checksum."""
@@ -992,7 +1013,7 @@ def _extract_and_verify_bundle(
 
     for raw_rel, sha in extracted_shas_raw.items():
         clean_rel = raw_rel[len(wrapper) :] if wrapper and raw_rel.startswith(wrapper) else raw_rel
-        _validate_bundle_relpath(clean_rel)
+        _validate_bundle_relpath(clean_rel, allow_pickle_weights=allow_pickle_weights)
         if clean_rel in extracted_shas:
             raise ArchiveSafetyError(f"Conflicting normalized path '{clean_rel}' in bundle.")
         extracted_shas[clean_rel] = sha
@@ -1058,7 +1079,9 @@ def _extract_and_verify_bundle(
             raise ArchiveSafetyError(
                 f"Profile '{prof.id}' listed in bundle.json is missing directory models/{prof.id}/."
             )
-        ok, missing = verify_required_model_files(prof, prof_stage_dir)
+        ok, missing = verify_required_model_files(
+            prof, prof_stage_dir, allow_pickle_weights=allow_pickle_weights
+        )
         if not ok:
             raise ArchiveSafetyError(
                 f"Profile '{prof.id}' in bundle is incomplete (missing: {', '.join(missing[:4])})."
@@ -1191,11 +1214,16 @@ def _evaluate_profile_offline(
     registry: ModelRegistry,
     action_taken: str,
     run_dry_run: bool = True,
+    allow_pickle_weights: bool = False,
     runner_factory: Callable[[ModelProfile, str, str, bool], Any] | None = None,
 ) -> BundleImportProfileResult:
     """Verify files, test offline local loading, evaluate target GPU/CPU, and dry-run."""
     cap = evaluate_profile_capability(profile, system)
-    entry = inspect_model_cache_for_profile(profile, hub_cache_dir=paths.model_cache_dir)
+    entry = inspect_model_cache_for_profile(
+        profile,
+        hub_cache_dir=paths.model_cache_dir,
+        allow_pickle_weights=allow_pickle_weights,
+    )
     if not entry.cached or not entry.snapshot_path:
         return BundleImportProfileResult(
             profile_id=profile.id,
@@ -1218,7 +1246,9 @@ def _evaluate_profile_offline(
 
     snap_dir = Path(entry.snapshot_path)
     rev = snap_dir.name
-    files_ok, missing = verify_required_model_files(profile, snap_dir)
+    files_ok, missing = verify_required_model_files(
+        profile, snap_dir, allow_pickle_weights=allow_pickle_weights
+    )
     if not files_ok:
         return BundleImportProfileResult(
             profile_id=profile.id,
@@ -1305,6 +1335,7 @@ def _evaluate_profile_offline(
                     local_files_only=True,
                     cache_dir=paths.model_cache_dir,
                     enable_vae_slicing=cap.use_vae_slicing,
+                    allow_pickle_weights=allow_pickle_weights,
                 )
             else:
                 from launderlab.models.img2img_runner import Img2ImgRunner
@@ -1318,6 +1349,7 @@ def _evaluate_profile_offline(
                     enable_cpu_offload=cap.use_cpu_offload,
                     enable_vae_slicing=cap.use_vae_slicing,
                     enable_attention_slicing=cap.use_attention_slicing,
+                    allow_pickle_weights=allow_pickle_weights,
                 )
             if hasattr(runner, "load"):
                 runner.load()
@@ -1369,6 +1401,7 @@ def _evaluate_profile_offline(
         cap,
         model_cache_dir=paths.model_cache_dir,
         state_path=paths.model_state_path,
+        allow_pickle_weights=allow_pickle_weights,
         runner_factory=runner_factory,
     )
     if rec.runtime_validated:
@@ -1415,6 +1448,7 @@ def import_model_bundle(
     conflict_policy: str = "ask",
     conflict_resolver: Callable[[str, str | None, str], str] | None = None,
     run_dry_run: bool = True,
+    allow_pickle_weights: bool = False,
     max_archive_bytes: int = MAX_BUNDLE_ARCHIVE_BYTES,
     max_extracted_bytes: int = MAX_BUNDLE_EXTRACTED_BYTES,
     registry: ModelRegistry | None = None,
@@ -1449,6 +1483,7 @@ def import_model_bundle(
                 staging_root,
                 max_archive_bytes=max_archive_bytes,
                 max_extracted_bytes=max_extracted_bytes,
+                allow_pickle_weights=allow_pickle_weights,
                 registry=reg,
             )
 
@@ -1470,7 +1505,11 @@ def import_model_bundle(
             actions: dict[str, tuple[str, Path | None]] = {}
             for p_entry in manifest.profiles:
                 prof = reg.get(p_entry.profile_id)
-                existing = inspect_model_cache_for_profile(prof, hub_cache_dir=paths.model_cache_dir)
+                existing = inspect_model_cache_for_profile(
+                    prof,
+                    hub_cache_dir=paths.model_cache_dir,
+                    allow_pickle_weights=allow_pickle_weights,
+                )
                 existing_rev = Path(existing.snapshot_path).name if existing.snapshot_path else None
                 existing_snap = Path(existing.snapshot_path) if existing.snapshot_path else None
 
@@ -1487,7 +1526,8 @@ def import_model_bundle(
                             raise SetupError(
                                 f"Profile '{prof.id}' is already installed with a different revision "
                                 f"(existing={existing_rev}, bundle={p_entry.revision}). "
-                                "Specify --keep-existing, --install-alongside, or --replace."
+                                "Choose Keep, Install alongside, or Replace in Settings, or pass "
+                                "--keep-existing / --install-alongside / --replace in CLI."
                             )
                     else:
                         choice = conflict_policy
@@ -1525,6 +1565,7 @@ def import_model_bundle(
                 model_cache_dir=paths.model_cache_dir,
                 system=sys_info,
                 registry=reg,
+                allow_pickle_weights=allow_pickle_weights,
             )
 
             results: list[BundleImportProfileResult] = []
@@ -1545,6 +1586,7 @@ def import_model_bundle(
                         registry=reg,
                         action_taken=action_label,
                         run_dry_run=run_dry_run,
+                        allow_pickle_weights=allow_pickle_weights,
                         runner_factory=runner_factory,
                     )
                 )
@@ -1556,6 +1598,7 @@ def import_model_bundle(
                 model_cache_dir=paths.model_cache_dir,
                 system=sys_info,
                 registry=reg,
+                allow_pickle_weights=allow_pickle_weights,
             )
             if existing_setup is None:
                 from launderlab.setup.setup_state import SetupState
@@ -1622,6 +1665,7 @@ def verify_model_bundle(
     *,
     data_root: str | Path | None = None,
     model_cache_dir: str | Path | None = None,
+    allow_pickle_weights: bool = False,
     registry: ModelRegistry | None = None,
     system: SystemCapabilities | None = None,
 ) -> BundleVerifyResult:
@@ -1637,6 +1681,7 @@ def verify_model_bundle(
             manifest, extracted_shas, archive_sha = _extract_and_verify_bundle(
                 archive,
                 staging_root,
+                allow_pickle_weights=allow_pickle_weights,
                 registry=reg,
             )
             sys_info = system or detect_system_capabilities(
@@ -1692,6 +1737,7 @@ def verify_cached_models(
     data_root: str | Path | None = None,
     model_cache_dir: str | Path | None = None,
     run_dry_run: bool = True,
+    allow_pickle_weights: bool = False,
     registry: ModelRegistry | None = None,
     system: SystemCapabilities | None = None,
     runner_factory: Callable[[ModelProfile, str, str, bool], Any] | None = None,
@@ -1712,6 +1758,7 @@ def verify_cached_models(
             model_cache_dir=paths.model_cache_dir,
             system=sys_info,
             registry=reg,
+            allow_pickle_weights=allow_pickle_weights,
         )
         targets = (
             [reg.get(pid) for pid in profile_ids]
@@ -1723,7 +1770,11 @@ def verify_cached_models(
         cached_ids: list[str] = []
 
         for prof in targets:
-            entry = inspect_model_cache_for_profile(prof, hub_cache_dir=paths.model_cache_dir)
+            entry = inspect_model_cache_for_profile(
+                prof,
+                hub_cache_dir=paths.model_cache_dir,
+                allow_pickle_weights=allow_pickle_weights,
+            )
             if not entry.cached:
                 cap = evaluate_profile_capability(prof, sys_info)
                 results.append(
@@ -1755,6 +1806,7 @@ def verify_cached_models(
                 registry=reg,
                 action_taken="verified_cache",
                 run_dry_run=run_dry_run,
+                allow_pickle_weights=allow_pickle_weights,
                 runner_factory=runner_factory,
             )
             results.append(res)

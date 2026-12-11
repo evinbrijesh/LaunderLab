@@ -141,6 +141,8 @@ def refresh_model_cache_records(
     model_cache_dir: Path,
     system: SystemCapabilities,
     registry: ModelRegistry | None = None,
+    allow_pickle_weights: bool = False,
+    persist: bool = True,
 ) -> dict[str, ModelCacheRecord]:
     """Reconcile persisted validation metadata with live Hugging Face cache presence."""
     reg = registry or load_model_registry()
@@ -150,7 +152,11 @@ def refresh_model_cache_records(
 
     updated: dict[str, ModelCacheRecord] = {}
     for prof in reg.list_profiles():
-        cache_entry = inspect_model_cache_for_profile(prof, hub_cache_dir=model_cache_dir)
+        cache_entry = inspect_model_cache_for_profile(
+            prof,
+            hub_cache_dir=model_cache_dir,
+            allow_pickle_weights=allow_pickle_weights,
+        )
         prev = persisted.get(prof.id)
 
         repo_dir = Path(cache_entry.cache_dir) if cache_entry.cache_dir else None
@@ -196,7 +202,8 @@ def refresh_model_cache_records(
             notes=cache_entry.notes,
         )
 
-    save_model_cache_state(updated, state_path)
+    if persist:
+        save_model_cache_state(updated, state_path)
     return updated
 
 

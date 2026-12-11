@@ -47,6 +47,11 @@ def test_registry_contains_all_required_profiles() -> None:
     assert sd15_pipe_vae.vae_id == sd15_i2i.vae_id
     assert sd15_pipe_vae.vae_subfolder == sd15_i2i.vae_subfolder
 
+    for prof in registry.list_profiles():
+        rev = prof.pinned_revision
+        assert isinstance(rev, str) and len(rev) == 40
+        assert all(ch in "0123456789abcdef" for ch in rev.lower())
+
 
 def test_unknown_profile_raises() -> None:
     registry = load_model_registry()

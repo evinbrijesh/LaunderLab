@@ -11,6 +11,7 @@ profiles:
     model_id: "stabilityai/sd-vae-ft-mse"
     vae_id: "stabilityai/sd-vae-ft-mse"
     vae_subfolder: null
+    pinned_revision: "31f26fdeee1355a5c34592e401dd41e45d25a493"
     component: "vae"
     min_vram_gb: 2.0
     recommended_vram_gb: 4.0
@@ -45,6 +46,7 @@ profiles:
     model_id: "stable-diffusion-v1-5/stable-diffusion-v1-5"
     vae_id: "stable-diffusion-v1-5/stable-diffusion-v1-5"
     vae_subfolder: "vae"
+    pinned_revision: "451f4fe16113bff5a5d2269ed5ad43b0592e9a14"
     component: "vae"
     min_vram_gb: 2.0
     recommended_vram_gb: 4.0
@@ -79,6 +81,7 @@ profiles:
     model_id: "sd2-community/stable-diffusion-2-1-base"
     vae_id: "sd2-community/stable-diffusion-2-1-base"
     vae_subfolder: "vae"
+    pinned_revision: "4e63672c03103b6c636b8fb4119ba982469b2955"
     component: "vae"
     min_vram_gb: 2.5
     recommended_vram_gb: 4.0
@@ -113,6 +116,7 @@ profiles:
     model_id: "stabilityai/sdxl-vae"
     vae_id: "stabilityai/sdxl-vae"
     vae_subfolder: null
+    pinned_revision: "6f5909a7e596173e25d4e97b07fd19cdf9611c76"
     component: "vae"
     min_vram_gb: 3.5
     recommended_vram_gb: 6.0
@@ -147,6 +151,7 @@ profiles:
     model_id: "stable-diffusion-v1-5/stable-diffusion-v1-5"
     vae_id: "stable-diffusion-v1-5/stable-diffusion-v1-5"
     vae_subfolder: "vae"
+    pinned_revision: "451f4fe16113bff5a5d2269ed5ad43b0592e9a14"
     component: "img2img_pipeline"
     min_vram_gb: 3.8
     recommended_vram_gb: 6.0
@@ -181,6 +186,7 @@ profiles:
     model_id: "sd2-community/stable-diffusion-2-1-base"
     vae_id: "sd2-community/stable-diffusion-2-1-base"
     vae_subfolder: "vae"
+    pinned_revision: "4e63672c03103b6c636b8fb4119ba982469b2955"
     component: "img2img_pipeline"
     min_vram_gb: 4.5
     recommended_vram_gb: 6.5
@@ -215,6 +221,7 @@ profiles:
     model_id: "stabilityai/stable-diffusion-xl-base-1.0"
     vae_id: "stabilityai/stable-diffusion-xl-base-1.0"
     vae_subfolder: "vae"
+    pinned_revision: "462165984030d82259a11f4367a4eed129e94a7b"
     component: "img2img_pipeline"
     min_vram_gb: 7.0
     recommended_vram_gb: 12.0
