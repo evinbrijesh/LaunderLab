@@ -262,7 +262,7 @@ def test_offline_cli_transfer_and_doctor_with_mock_runners(
     assert cli_main(["models", "verify", "--no-dry-run", "--json"]) == 2
     cache_ver_payload = json.loads(capsys.readouterr().out)
     assert cache_ver_payload["destination_cache_dir"] == str(dst_cache.resolve())
-    assert len(cache_ver_payload["errors"]) == 2
+    assert len(cache_ver_payload["errors"]) == 3
 
     # CLI `--no-dry-run` on offline import also preserves loadable=True & runtime_validated=False cleanly.
     with pytest.MonkeyPatch.context() as mp:

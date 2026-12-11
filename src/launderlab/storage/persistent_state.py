@@ -21,7 +21,7 @@ from launderlab.storage.model_cache import (
     compute_directory_size_bytes,
     refresh_model_cache_records,
 )
-from launderlab.storage.paths import StoragePaths, ensure_storage_dirs
+from launderlab.storage.paths import StoragePaths, atomic_replace, ensure_storage_dirs
 
 
 @dataclass
@@ -87,7 +87,7 @@ def save_app_persistent_state(state: AppPersistentState, path: Path) -> Path:
         json.dump(state.to_dict(), handle, indent=2)
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(tmp, path)
+    atomic_replace(tmp, path)
     return path
 
 

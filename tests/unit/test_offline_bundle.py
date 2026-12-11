@@ -841,3 +841,85 @@ def test_export_never_includes_datasets_jobs_outputs_venv_or_unrelated_hf_entrie
         "models/sd15_vae/diffusion_pytorch_model.safetensors",
     }
     assert members == expected
+
+
+def test_atomic_replace_retries_transient_permission_error_and_shared_vae_safety(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from launderlab.storage.model_cache import delete_cached_model
+    from launderlab.storage.paths import atomic_replace
+
+    src = tmp_path / "src.tmp"
+    dst = tmp_path / "dst.json"
+    src.write_text('{"ok": true}', encoding="utf-8")
+
+    attempts = {"count": 0}
+    orig_replace = os.replace
+
+    def _flaky_replace(a: str, b: str) -> None:
+        attempts["count"] += 1
+        if attempts["count"] <= 2:
+            raise PermissionError("Simulated Windows Defender transient lock")
+        orig_replace(a, b)
+
+    monkeypatch.setattr(os, "replace", _flaky_replace)
+    monkeypatch.setattr("launderlab.storage.paths.time.sleep", lambda _s: None)
+    atomic_replace(src, dst, retries=4, initial_delay_s=0.001)
+    assert attempts["count"] == 3
+    assert dst.read_text(encoding="utf-8") == '{"ok": true}'
+
+    # Exhausting retries must raise cleanly.
+    src2 = tmp_path / "src2.tmp"
+    src2.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(os, "replace", lambda _a, _b: (_ for _ in ()).throw(PermissionError("locked")))
+    with pytest.raises(PermissionError):
+        atomic_replace(src2, dst, retries=2, initial_delay_s=0.001)
+    monkeypatch.setattr(os, "replace", orig_replace)
+
+    # Deleting sd15_pipeline_vae must not wipe sd15_img2img's shared unet/text_encoder repo.
+    reg = load_model_registry()
+    pipe_vae = reg.get("sd15_pipeline_vae")
+    i2i = reg.get("sd15_img2img")
+    paths = resolve_storage_paths(data_root=tmp_path / "d", model_cache_dir=tmp_path / "c")
+    ensure_storage_dirs(paths)
+    i2i_snap = _populate_snapshot(i2i, paths.model_cache_dir)
+    _mark_validated(i2i, i2i_snap, paths.model_state_path, validated=True)
+
+    removed, msg = delete_cached_model(
+        pipe_vae,
+        model_cache_dir=paths.model_cache_dir,
+        state_path=paths.model_state_path,
+        models_dir=paths.models_dir,
+    )
+    assert removed is False
+    assert "shares cached files" in msg
+    assert (i2i_snap / "unet" / "diffusion_pytorch_model.safetensors").is_file()
+
+    # Exporting sd15_pipeline_vae packages ONLY vae/ weights, not unet/.
+    vae_bundle = tmp_path / "pipe_vae_only.tar.gz"
+    _mark_validated(pipe_vae, i2i_snap, paths.model_state_path, validated=True)
+    export_model_bundle(
+        ["sd15_pipeline_vae"],
+        vae_bundle,
+        data_root=paths.data_root,
+        model_cache_dir=paths.model_cache_dir,
+        auto_confirm=True,
+        system=_mock_system(tmp_path),
+    )
+    with tarfile.open(vae_bundle, "r:gz") as tf:
+        names = set(tf.getnames())
+    assert "models/sd15_pipeline_vae/vae/diffusion_pytorch_model.safetensors" in names
+    assert not any("unet" in n for n in names)
+
+    # Replacing sd15_pipeline_vae into an existing sd15_img2img snapshot preserves unet/.
+    imp = import_model_bundle(
+        vae_bundle,
+        data_root=paths.data_root,
+        model_cache_dir=paths.model_cache_dir,
+        conflict_policy="replace",
+        system=_mock_system(tmp_path),
+        runner_factory=lambda prof, dev, dt, lo: _DummyOfflineRunner(prof, dev, dt, lo),
+    )
+    assert imp.results[0].final_status == "Ready"
+    assert (i2i_snap / "unet" / "diffusion_pytorch_model.safetensors").is_file()

@@ -10,6 +10,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from launderlab.storage.paths import atomic_replace
+
 MANIFEST_COLUMNS = [
     "sample_id",
     "parent_id",
@@ -227,7 +229,7 @@ def write_manifest_atomic(
             writer.writerow(record.to_csv_row())
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(csv_tmp, csv_path)
+    atomic_replace(csv_tmp, csv_path)
 
     jsonl_path.parent.mkdir(parents=True, exist_ok=True)
     jsonl_tmp = jsonl_path.with_suffix(".jsonl.tmp")
@@ -236,4 +238,4 @@ def write_manifest_atomic(
             handle.write(json.dumps(record.to_json_dict(), ensure_ascii=False) + "\n")
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(jsonl_tmp, jsonl_path)
+    atomic_replace(jsonl_tmp, jsonl_path)

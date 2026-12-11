@@ -111,24 +111,24 @@ def recommend_model_bundle(
         bundle_id = "cpu_basic"
         bundle_label = "Basic CPU Bundle (VAE-only)"
         rec_order = ["sd15_vae"]
-        opt_order = ["sd21_vae", "sdxl_vae"]
+        opt_order = ["sd15_pipeline_vae", "sd21_vae", "sdxl_vae"]
         not_rec_order: list[str] = []
     elif vram < 4.5:
         bundle_id = "basic_4gb"
         bundle_label = "Basic Bundle (Low-VRAM <= 4 GB)"
-        rec_order = ["sd15_vae", "sd15_img2img"]
+        rec_order = ["sd15_vae", "sd15_pipeline_vae", "sd15_img2img"]
         opt_order = ["sd21_vae"]
         not_rec_order = ["sd21_img2img", "sdxl_vae"]
     elif vram < 7.0:
         bundle_id = "standard_6gb"
         bundle_label = "Standard Bundle (6 GB VRAM)"
-        rec_order = ["sd15_vae", "sd15_img2img", "sd21_vae"]
+        rec_order = ["sd15_vae", "sd15_pipeline_vae", "sd15_img2img", "sd21_vae"]
         opt_order = ["sd21_img2img", "sdxl_vae"]
         not_rec_order = []
     else:
         bundle_id = "research_8gb"
         bundle_label = "Research Bundle (>= 8 GB VRAM)"
-        rec_order = ["sd15_vae", "sd15_img2img", "sd21_vae", "sd21_img2img", "sdxl_vae"]
+        rec_order = ["sd15_vae", "sd15_pipeline_vae", "sd15_img2img", "sd21_vae", "sd21_img2img", "sdxl_vae"]
         opt_order = ["sdxl_img2img"]
         not_rec_order = []
 
@@ -156,14 +156,14 @@ def recommend_model_bundle(
             optional.append(prof.id)
             rec_labels[prof.id] = "Optional"
 
-    total_dl_gb = round(
-        sum(
-            reg.get(pid).approx_download_size_gb
-            for pid in recommended
-            if not (cache_records.get(pid) and cache_records[pid].cached)
-        ),
-        2,
-    )
+    repo_dl: dict[str, float] = {}
+    for pid in recommended:
+        if cache_records.get(pid) and cache_records[pid].cached:
+            continue
+        p = reg.get(pid)
+        repo_key = p.vae_id if p.mode == "vae_encode_decode" else p.model_id
+        repo_dl[repo_key] = max(repo_dl.get(repo_key, 0.0), p.approx_download_size_gb)
+    total_dl_gb = round(sum(repo_dl.values()), 2)
     rows = build_model_readiness_table(
         reg.list_profiles(), capabilities, cache_records, rec_labels
     )

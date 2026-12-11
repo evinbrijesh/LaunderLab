@@ -45,7 +45,12 @@ from launderlab.storage.model_cache import (
     refresh_model_cache_records,
     save_model_cache_state,
 )
-from launderlab.storage.paths import StoragePaths, ensure_storage_dirs, resolve_storage_paths
+from launderlab.storage.paths import (
+    StoragePaths,
+    atomic_replace,
+    ensure_storage_dirs,
+    resolve_storage_paths,
+)
 
 BUNDLE_FORMAT_VERSION = 1
 MAX_BUNDLE_ARCHIVE_BYTES = 64 * 1024**3
@@ -684,7 +689,7 @@ def _write_archive_atomically(
             with tarfile.open(tmp_path, mode="w") as tf:
                 _populate_tar(tf)
 
-        os.replace(tmp_path, dest)
+        atomic_replace(tmp_path, dest)
         return dest
     except Exception:
         if tmp_path.exists():
@@ -800,7 +805,7 @@ def export_model_bundle(
     sidecar_path = written_path.with_name(f"{written_path.name}.sha256")
     sidecar_tmp = sidecar_path.with_name(f".{sidecar_path.name}.tmp")
     sidecar_tmp.write_text(f"{final_sha256}  {written_path.name}\n", encoding="utf-8")
-    os.replace(sidecar_tmp, sidecar_path)
+    atomic_replace(sidecar_tmp, sidecar_path)
 
     return BundleExportResult(
         archive_path=str(written_path),
@@ -996,7 +1001,7 @@ def _extract_and_verify_bundle(
         if os.path.commonpath([str(payload_resolved), str(dest_file)]) != str(payload_resolved):
             raise ArchiveSafetyError(f"Normalized path escaped staging dir: '{clean_rel}'.")
         dest_file.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(raw_dir / raw_rel, dest_file)
+        atomic_replace(raw_dir / raw_rel, dest_file)
 
     shutil.rmtree(raw_dir, ignore_errors=True)
 
@@ -1105,24 +1110,49 @@ def _atomic_install_snapshot(
         else:
             shutil.copytree(source_snapshot_dir, tmp_stage)
         if action == "replace":
-            backup_target: Path | None = None
-            if target_snapshot.is_dir():
-                backup_target = snapshots_dir / f".backup_{revision}_{uuid.uuid4().hex[:8]}"
-                os.replace(target_snapshot, backup_target)
-            try:
-                os.replace(tmp_stage, target_snapshot)
-            except Exception:
-                if backup_target is not None and backup_target.is_dir() and not target_snapshot.exists():
-                    os.replace(backup_target, target_snapshot)
-                raise
-            if backup_target is not None and backup_target.is_dir():
-                shutil.rmtree(backup_target, ignore_errors=True)
             if (
-                existing_snapshot_dir is not None
-                and existing_snapshot_dir != target_snapshot
-                and existing_snapshot_dir.is_dir()
+                profile.mode == "vae_encode_decode"
+                and profile.vae_subfolder
+                and target_snapshot.is_dir()
+                and (target_snapshot / "model_index.json").is_file()
             ):
-                shutil.rmtree(existing_snapshot_dir, ignore_errors=True)
+                # Preserve sibling pipeline components (unet/, text_encoder/) sharing the same snapshot.
+                sub = profile.vae_subfolder.strip("/")
+                src_sub = tmp_stage / sub
+                dst_sub = target_snapshot / sub
+                backup_sub: Path | None = None
+                if src_sub.is_dir():
+                    if dst_sub.is_dir():
+                        backup_sub = target_snapshot / f".backup_{sub}_{uuid.uuid4().hex[:8]}"
+                        atomic_replace(dst_sub, backup_sub)
+                    try:
+                        atomic_replace(src_sub, dst_sub)
+                    except Exception:
+                        if backup_sub is not None and backup_sub.is_dir() and not dst_sub.exists():
+                            atomic_replace(backup_sub, dst_sub)
+                        raise
+                    if backup_sub is not None and backup_sub.is_dir():
+                        shutil.rmtree(backup_sub, ignore_errors=True)
+                shutil.rmtree(tmp_stage, ignore_errors=True)
+            else:
+                backup_target: Path | None = None
+                if target_snapshot.is_dir():
+                    backup_target = snapshots_dir / f".backup_{revision}_{uuid.uuid4().hex[:8]}"
+                    atomic_replace(target_snapshot, backup_target)
+                try:
+                    atomic_replace(tmp_stage, target_snapshot)
+                except Exception:
+                    if backup_target is not None and backup_target.is_dir() and not target_snapshot.exists():
+                        atomic_replace(backup_target, target_snapshot)
+                    raise
+                if backup_target is not None and backup_target.is_dir():
+                    shutil.rmtree(backup_target, ignore_errors=True)
+                if (
+                    existing_snapshot_dir is not None
+                    and existing_snapshot_dir != target_snapshot
+                    and existing_snapshot_dir.is_dir()
+                ):
+                    shutil.rmtree(existing_snapshot_dir, ignore_errors=True)
         elif target_snapshot.exists():
             # Merge missing/updated component files cleanly (e.g., completing sd21_vae -> sd21_img2img).
             for src_file in tmp_stage.rglob("*"):
@@ -1133,16 +1163,16 @@ def _atomic_install_snapshot(
                 dest_file.parent.mkdir(parents=True, exist_ok=True)
                 tmp_file = dest_file.with_name(f".{dest_file.name}.tmp")
                 shutil.copy2(src_file, tmp_file)
-                os.replace(tmp_file, dest_file)
+                atomic_replace(tmp_file, dest_file)
             shutil.rmtree(tmp_stage, ignore_errors=True)
         else:
-            os.replace(tmp_stage, target_snapshot)
+            atomic_replace(tmp_stage, target_snapshot)
 
         ref_main = refs_dir / "main"
         if action != "alongside" or not ref_main.is_file():
             ref_tmp = refs_dir / f".main.{uuid.uuid4().hex[:8]}.tmp"
             ref_tmp.write_text(revision, encoding="utf-8")
-            os.replace(ref_tmp, ref_main)
+            atomic_replace(ref_tmp, ref_main)
         elif action == "alongside":
             ref_alt = refs_dir / f"imported_{revision[:12]}"
             ref_alt.write_text(revision, encoding="utf-8")

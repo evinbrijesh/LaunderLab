@@ -9,11 +9,14 @@ Model profiles are configured declaratively in [configs/model_profiles.yaml](../
 | Profile ID | Mode | Default Model / VAE ID | Approx Download | Min / Rec VRAM | Default Dtype | CPU Support |
 |---|---|---|---:|---|---|---|
 | `sd15_vae` | `vae_encode_decode` | `stabilityai/sd-vae-ft-mse` | ~0.34 GB | 2.0 / 4.0 GB | `float16` | Yes (`float32`) |
+| `sd15_pipeline_vae` | `vae_encode_decode` | `stable-diffusion-v1-5/stable-diffusion-v1-5` (`vae`) | ~0.34 GB (0 GB if `sd15_img2img` cached) | 2.0 / 4.0 GB | `float16` | Yes (`float32`) |
 | `sd21_vae` | `vae_encode_decode` | `sd2-community/stable-diffusion-2-1-base` (`vae`) | ~0.34 GB | 2.5 / 4.0 GB | `float16` | Yes (`float32`) |
 | `sdxl_vae` | `vae_encode_decode` | `stabilityai/sdxl-vae` | ~0.34 GB | 3.5 / 6.0 GB | `float32` | Yes (`float32`) |
 | `sd15_img2img` | `img2img` | `stable-diffusion-v1-5/stable-diffusion-v1-5` | ~4.30 GB | 3.8 / 6.0 GB | `float16` | Blocked by default |
 | `sd21_img2img` | `img2img` | `sd2-community/stable-diffusion-2-1-base` | ~5.20 GB | 4.5 / 6.5 GB | `float16` | Blocked by default |
 | `sdxl_img2img` | `img2img` | `stabilityai/stable-diffusion-xl-base-1.0` | ~6.90 GB | 7.0 / 12.0 GB | `float16` | Blocked by default |
+
+> **Critical decoder-parity note (`s = 0` vs `s > 0`):** `sd15_vae` loads `stabilityai/sd-vae-ft-mse`, which has **different weights** from `sd15_img2img`'s built-in `vae/` inside `stable-diffusion-v1-5/stable-diffusion-v1-5`. Mixing `sd15_vae` (`s = 0`) with `sd15_img2img` (`s > 0`) in one strength curve lets a detector classify the decoder checkpoint rather than laundering strength. Use **`sd15_pipeline_vae`** for `s = 0` whenever pairing with **`sd15_img2img`**, and verify identical `vae_id` across `manifest.csv` rows. Similarly, verify `vae_id` alignment before mixing `sdxl_vae` with `sdxl_img2img` (`sd21_vae` already shares `sd21_img2img`'s built-in `vae/`).
 
 > **Upstream repository note:** `stabilityai/stable-diffusion-2-1` was deprecated upstream on Hugging Face; `sd21_vae` and `sd21_img2img` point to the community mirror `sd2-community/stable-diffusion-2-1-base` by default and can be edited in `configs/model_profiles.yaml`.
 
@@ -53,7 +56,8 @@ If your GPU or PyTorch version changes, previous runtime validations are invalid
 
 | Profile ID | Live GPU Inference (RTX 5050) | Offline Bundle Transfer Status |
 |---|---|---|
-| `sd15_vae` | Physically validated | Physically round-trip validated (`HF_HUB_OFFLINE=1`) |
+| `sd15_vae` | Physically validated (`s = 0.00`) | Physically round-trip validated (`HF_HUB_OFFLINE=1`) |
+| `sd15_pipeline_vae` | Matched `vae/` weights already validated via `sd15_img2img` | Shares `sd15_img2img` `vae/` cache (round-trip via `sd15_img2img` validated; standalone export unit-tested) |
 | `sd15_img2img` | Physically validated | Physically round-trip validated (`HF_HUB_OFFLINE=1`) |
 | `sd21_vae` | Physically validated | Implemented (not physically round-trip validated yet) |
 | `sd21_img2img` | Physically validated | Implemented (not physically round-trip validated yet) |

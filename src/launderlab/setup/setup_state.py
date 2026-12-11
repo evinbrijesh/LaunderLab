@@ -11,6 +11,7 @@ from typing import Any
 
 from launderlab import __version__
 from launderlab.hardware.detector import SystemCapabilities
+from launderlab.storage.paths import atomic_replace
 
 
 def _utc_now() -> str:
@@ -84,7 +85,7 @@ def save_setup_state(state: SetupState, path: Path) -> Path:
         json.dump(state.to_dict(), handle, indent=2)
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(tmp, path)
+    atomic_replace(tmp, path)
     return path
 
 

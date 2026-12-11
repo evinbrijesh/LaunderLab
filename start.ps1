@@ -8,7 +8,9 @@ param(
     [switch]$Help
 )
 
-$ErrorActionPreference = "Stop"
+# Keep "Continue" for Windows PowerShell 5.1 compatibility so native CLI stderr output
+# (such as uv / python progress messages) never becomes a terminating NativeCommandError.
+$ErrorActionPreference = "Continue"
 
 if ($Help) {
     Write-Host "Usage: .\start.ps1 [-Port 7860] [-HostAddress 127.0.0.1] [-Browser|-NoBrowser] [-NoBootstrap]"
@@ -24,7 +26,7 @@ $VenvPython = Join-Path $ScriptDir ".venv\Scripts\python.exe"
 function Test-SupportedPython {
     param([string]$Exe, [string[]]$PrefixArgs = @())
     try {
-        & $Exe @PrefixArgs -c "import sys; assert (3, 11) <= sys.version_info[:2] <= (3, 12)" *> $null
+        & $Exe @PrefixArgs -c "import sys; assert (3, 11) <= sys.version_info[:2] <= (3, 12)" 1>$null 2>$null
         return ($LASTEXITCODE -eq 0)
     } catch {
         return $false
@@ -36,12 +38,15 @@ function Invoke-BootstrapVenv {
     $uvCmd = Get-Command uv -ErrorAction SilentlyContinue
     if ($null -ne $uvCmd) {
         if (-not (Test-Path $VenvPython)) {
-            & uv venv .venv --python 3.12 *> $null
+            & uv venv .venv --python 3.12 1>$null 2>$null
             if ($LASTEXITCODE -ne 0) {
-                & uv venv .venv --python 3.11 *> $null
+                & uv venv .venv --python 3.11 1>$null 2>$null
                 if ($LASTEXITCODE -ne 0) {
                     & uv venv .venv
-                    if ($LASTEXITCODE -ne 0) { throw "Failed creating .venv via uv." }
+                    if ($LASTEXITCODE -ne 0) {
+                        Write-Host "Error: Failed creating .venv via uv." -ForegroundColor Red
+                        exit 1
+                    }
                 }
             }
         }
@@ -52,7 +57,10 @@ function Invoke-BootstrapVenv {
         } else {
             & uv pip install --python $VenvPython -e .
         }
-        if ($LASTEXITCODE -ne 0) { throw "uv dependency installation failed." }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Error: uv dependency installation failed." -ForegroundColor Red
+            exit 1
+        }
         return
     }
 
@@ -85,23 +93,32 @@ function Invoke-BootstrapVenv {
 
     if (-not (Test-Path $VenvPython)) {
         & $chosenExe @chosenArgs -m venv .venv
-        if ($LASTEXITCODE -ne 0) { throw "Failed creating .venv with $chosenExe." }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Error: Failed creating .venv with $chosenExe." -ForegroundColor Red
+            exit 1
+        }
     }
 
     Write-Host "Installing LaunderLab dependencies via pip..." -ForegroundColor Cyan
     & $VenvPython -m pip install --upgrade pip
-    if ($LASTEXITCODE -ne 0) { throw "Failed upgrading pip." }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Error: Failed upgrading pip." -ForegroundColor Red
+        exit 1
+    }
     & $VenvPython -m pip install -e .
-    if ($LASTEXITCODE -ne 0) { throw "pip install -e . failed." }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Error: pip install -e . failed." -ForegroundColor Red
+        exit 1
+    }
 
     # Warn if an NVIDIA GPU exists but pip pulled CPU-only PyTorch.
     $hasNvidia = $false
     if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
-        & nvidia-smi *> $null
+        & nvidia-smi 1>$null 2>$null
         if ($LASTEXITCODE -eq 0) { $hasNvidia = $true }
     }
     if ($hasNvidia) {
-        & $VenvPython -c "import sys, torch; sys.exit(0 if torch.cuda.is_available() else 1)" *> $null
+        & $VenvPython -c "import sys, torch; sys.exit(0 if torch.cuda.is_available() else 1)" 1>$null 2>$null
         if ($LASTEXITCODE -ne 0) {
             Write-Host ""
             Write-Host "WARNING: NVIDIA GPU detected, but pip installed a CPU-only PyTorch build." -ForegroundColor Yellow
@@ -116,7 +133,7 @@ function Invoke-BootstrapVenv {
 
 $NeedsInstall = $true
 if (Test-Path $VenvPython) {
-    & $VenvPython -c "import launderlab" *> $null
+    & $VenvPython -c "import launderlab" 1>$null 2>$null
     if ($LASTEXITCODE -eq 0) { $NeedsInstall = $false }
 }
 
@@ -128,12 +145,12 @@ if ($NeedsInstall) {
     Invoke-BootstrapVenv
 }
 
-& $VenvPython -c "import sys; assert (3, 11) <= sys.version_info[:2] <= (3, 12)" *> $null
+& $VenvPython -c "import sys; assert (3, 11) <= sys.version_info[:2] <= (3, 12)" 1>$null 2>$null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Warning: LaunderLab targets Python 3.11 or 3.12." -ForegroundColor Yellow
 }
 
-& $VenvPython -c "import socket, sys; s = socket.socket(); s.bind((sys.argv[1], int(sys.argv[2]))); s.close()" $HostAddress $Port *> $null
+& $VenvPython -c "import socket, sys; s = socket.socket(); s.bind((sys.argv[1], int(sys.argv[2]))); s.close()" $HostAddress $Port 1>$null 2>$null
 if ($LASTEXITCODE -ne 0) {
     $NextPort = $Port + 1
     Write-Host "Error: Port $Port on $HostAddress is already in use." -ForegroundColor Red

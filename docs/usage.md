@@ -92,6 +92,18 @@ python -m launderlab resume --job ~/.local/share/launderlab/jobs/job_s0_sd15 --r
 python -m launderlab package --job ~/.local/share/launderlab/jobs/job_s0_sd15
 python -m launderlab verify-zip ~/.local/share/launderlab/jobs/job_s0_sd15/laundered_dataset.zip
 
+# Verify and package
+python -m launderlab verify-zip ~/.local/share/launderlab/jobs/job_s0_sd15/laundered_dataset.zip
+
 # Explicit destructive reset
 python -m launderlab reset --confirm DELETE
 ```
+
+---
+
+## 3. Forensic Dataset Construction Best Practices (Decoder Parity & No Format Leaks)
+
+1. **Match decoders when running `s = 0` vs `s > 0` curves:** For SD 1.5, use `sd15_pipeline_vae` (`s = 0.00`) alongside `sd15_img2img` (`s > 0`) so all strengths share `stable-diffusion-v1-5/stable-diffusion-v1-5` (`vae/`) and identical `vae_id` in `manifest.csv` (`sd15_vae` uses `stabilityai/sd-vae-ft-mse`, which has different decoder weights).
+2. **Preserve native dimensions & include real baseline images:** `pad_to_multiple_of_8` pads for inference and crops back to original size (ideal for patch-based detectors). LaunderLab exports laundered classes only — add your matching real baseline images to your detector dataset split strictly by `parent_id`.
+3. **Eliminate container/compression leaks (`PNG` vs `JPEG`):** Real photos are typically JPEG while LaunderLab defaults to PNG. Always apply identical format/compression/scaling across **every** class (`real`, `laundered_s0`, `laundered_low`, etc.), e.g. PNG everywhere plus balanced `JPEG 90`, `JPEG 75`, and `0.5x` downscale variants via `--pp-format jpeg --pp-jpeg-quality 90`, `--pp-jpeg-quality 75`, and `--pp-resize-scale 0.5`.
+4. **Large multi-GB dataset ZIPs:** Prefer `python -m launderlab process --input path/to/big_dataset.zip ...` in CLI rather than Gradio browser upload, since browser uploads copy the input ZIP to a temporary Gradio upload cache first.

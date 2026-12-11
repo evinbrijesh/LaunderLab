@@ -41,6 +41,12 @@ def test_registry_contains_all_required_profiles() -> None:
     assert sd15_vae.model_id == "stabilityai/sd-vae-ft-mse"
     assert sd15_vae.size_multiple == 8
 
+    sd15_pipe_vae = registry.get("sd15_pipeline_vae")
+    sd15_i2i = registry.get("sd15_img2img")
+    assert sd15_pipe_vae.mode == "vae_encode_decode"
+    assert sd15_pipe_vae.vae_id == sd15_i2i.vae_id
+    assert sd15_pipe_vae.vae_subfolder == sd15_i2i.vae_subfolder
+
 
 def test_unknown_profile_raises() -> None:
     registry = load_model_registry()

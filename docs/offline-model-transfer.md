@@ -6,11 +6,12 @@ LaunderLab supports portable offline export and import of validated Stable Diffu
 
 ---
 
-## Validation Matrix (All Six Model Profiles)
+## Validation Matrix (Model Profiles)
 
 | Profile ID | Mode | Live Inference Status (RTX 5050) | Offline Bundle Transfer Status (Export / USB / Import) | Required Packaged Files |
 |---|---|---|---|---|
 | `sd15_vae` | `vae_encode_decode` | **Physically verified** (`s = 0.00`, 512×512) | **Physically verified end-to-end** (`.tar.zst`, `HF_HUB_OFFLINE=1`) | VAE `config.json` + `.safetensors` |
+| `sd15_pipeline_vae` | `vae_encode_decode` | **Matched decoder** (`vae/` inside `stable-diffusion-v1-5`) | Shares `sd15_img2img` `vae/` cache (standalone `.tar.gz` unit-tested) | `vae/config.json` + `vae/*.safetensors` |
 | `sd15_img2img` | `img2img` | **Physically verified** (`s = 0.05..0.50`, 512×512) | **Physically verified end-to-end** (`.tar.zst`, `HF_HUB_OFFLINE=1`) | `model_index.json`, `vae/`, `unet/`, `text_encoder/`, `tokenizer/`, `scheduler/` |
 | `sd21_vae` | `vae_encode_decode` | **Physically verified** (`s = 0.00`, 512×512) | **Implemented, not physically round-trip validated** | VAE `config.json` + `.safetensors` |
 | `sd21_img2img` | `img2img` | **Physically verified** (`s = 0.05..0.50`, 512×512) | **Implemented, not physically round-trip validated** | `model_index.json`, `vae/`, `unet/`, `text_encoder/`, `tokenizer/`, `scheduler/` |

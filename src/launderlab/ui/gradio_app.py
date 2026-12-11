@@ -466,6 +466,23 @@ def _render_model_note_html(profile: ModelProfile, overview: StartupOverview) ->
     extra = ""
     if cap.restrictions:
         extra = f"<div class='ll-muted'>Restrictions: {html.escape('; '.join(cap.restrictions))}</div>"
+    parity_note = ""
+    if profile.id == "sd15_vae":
+        parity_note = (
+            "<div class='ll-muted'><strong>Research parity note:</strong> Uses "
+            "<code>stabilityai/sd-vae-ft-mse</code>, which differs from <code>sd15_img2img</code>'s built-in "
+            "<code>vae/</code> weights. Choose <code>sd15_pipeline_vae</code> for matched <code>s = 0</code> vs <code>s &gt; 0</code> experiments.</div>"
+        )
+    elif profile.id == "sd15_pipeline_vae":
+        parity_note = (
+            "<div class='ll-muted'><strong>Matched decoder:</strong> Shares identical <code>vae_id</code> "
+            "and <code>vae/</code> weights with <code>sd15_img2img</code> (recommended for <code>s = 0</code> baseline).</div>"
+        )
+    elif profile.id == "sdxl_vae":
+        parity_note = (
+            "<div class='ll-muted'><strong>Research parity note:</strong> Uses "
+            "<code>stabilityai/sdxl-vae</code>; verify <code>vae_id</code> alignment if comparing with <code>sdxl_img2img</code>.</div>"
+        )
     return (
         "<div class='ll-card' style='padding:12px 14px;margin:6px 0;'>"
         f"<strong>{html.escape(short_name)}</strong> "
@@ -478,6 +495,7 @@ def _render_model_note_html(profile: ModelProfile, overview: StartupOverview) ->
         "</div>"
         f"<div class='ll-muted'>Status: <strong>{html.escape(status_text)}</strong> — {html.escape(cap.reason)}</div>"
         f"{extra}"
+        f"{parity_note}"
         "</div>"
     )
 

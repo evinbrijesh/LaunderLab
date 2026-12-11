@@ -39,6 +39,40 @@ profiles:
     supports_attention_slicing: false
     notes: "Pure VAE encode-decode laundering at s=0.00 using stabilityai/sd-vae-ft-mse."
 
+  sd15_pipeline_vae:
+    label: "Stable Diffusion 1.5 Pipeline VAE (matched to sd15_img2img)"
+    mode: "vae_encode_decode"
+    model_id: "stable-diffusion-v1-5/stable-diffusion-v1-5"
+    vae_id: "stable-diffusion-v1-5/stable-diffusion-v1-5"
+    vae_subfolder: "vae"
+    component: "vae"
+    min_vram_gb: 2.0
+    recommended_vram_gb: 4.0
+    approx_download_size_gb: 0.34
+    default_dtype: "float16"
+    cpu_supported: true
+    supports_strengths:
+      exact: [0.0]
+      min: 0.0
+      max: 0.0
+      presets: [0.0]
+    default_batch_size: 1
+    max_safe_batch_size: 4
+    experimental: false
+    requires_auth: false
+    requires_license_acceptance: true
+    license_note: "CreativeML Open RAIL-M (stable-diffusion-v1-5/stable-diffusion-v1-5)"
+    license_url: "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5"
+    size_multiple: 8
+    min_dimension: 64
+    max_dimension: 2048
+    recommended_max_dimension: 1024
+    default_scheduler: null
+    supports_cpu_offload: false
+    supports_vae_slicing: true
+    supports_attention_slicing: false
+    notes: "Pure VAE encode-decode at s=0.00 using the exact built-in vae/ weights shared with sd15_img2img (prevents decoder mismatch in s=0 vs s>0 experiments)."
+
   sd21_vae:
     label: "Stable Diffusion 2.1 VAE encode-decode"
     mode: "vae_encode_decode"

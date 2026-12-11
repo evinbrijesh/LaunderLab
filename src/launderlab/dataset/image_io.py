@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from launderlab.errors import ImageValidationError
+from launderlab.storage.paths import atomic_replace
 
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 ALLOWED_PIL_MODES = {"RGB", "RGBA", "L", "LA", "P", "PA", "CMYK", "YCbCr", "1"}
@@ -312,7 +313,7 @@ def save_image_atomic(
         with Image.open(tmp_path) as check_img:
             check_img.verify()
 
-        os.replace(tmp_path, target_path)
+        atomic_replace(tmp_path, target_path)
         return target_path
     except Exception as exc:
         if tmp_path.exists():

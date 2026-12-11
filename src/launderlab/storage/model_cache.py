@@ -13,6 +13,7 @@ from typing import Any
 from launderlab.hardware.detector import SystemCapabilities, inspect_model_cache_for_profile
 from launderlab.models.registry import ModelProfile, ModelRegistry, load_model_registry
 from launderlab.storage.locks import ResourceLock
+from launderlab.storage.paths import atomic_replace
 
 
 @dataclass
@@ -124,7 +125,7 @@ def save_model_cache_state(records: dict[str, ModelCacheRecord], state_path: Pat
         json.dump(payload, handle, indent=2)
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(tmp, state_path)
+    atomic_replace(tmp, state_path)
     return state_path
 
 
@@ -211,20 +212,46 @@ def delete_cached_model(
     with ResourceLock(lock_path, resource="model_cache_cleanup"):
         cache_entry = inspect_model_cache_for_profile(profile, hub_cache_dir=model_cache_dir)
         repo_dir = Path(cache_entry.cache_dir) if cache_entry.cache_dir else None
+        if (
+            repo_dir
+            and repo_dir.is_dir()
+            and profile.mode == "vae_encode_decode"
+            and profile.vae_subfolder
+            and cache_entry.snapshot_path
+            and (Path(cache_entry.snapshot_path) / "model_index.json").is_file()
+        ):
+            reg = load_model_registry()
+            siblings = [
+                p.id
+                for p in reg.list_profiles()
+                if p.id != profile.id
+                and p.model_id == profile.vae_id
+                and p.mode == "img2img"
+            ]
+            sibling_text = ", ".join(siblings) or "an img2img pipeline"
+            return (
+                False,
+                f"'{profile.id}' shares cached files in {repo_dir} with {sibling_text}. "
+                f"Remove {sibling_text} if you want to delete the shared repository cache.",
+            )
+
         removed = False
         if repo_dir and repo_dir.is_dir():
             shutil.rmtree(repo_dir)
             removed = True
 
         records = load_model_cache_state(state_path)
-        if profile.id in records:
-            records[profile.id].downloaded = False
-            records[profile.id].cached = False
-            records[profile.id].loadable = False
-            records[profile.id].runtime_validated = False
-            records[profile.id].disk_usage_bytes = 0
-            records[profile.id].notes = "Removed from local cache by user."
-            save_model_cache_state(records, state_path)
+        target_repo = profile.vae_id if profile.mode == "vae_encode_decode" else profile.model_id
+        for pid, rec in records.items():
+            rec_repo = rec.vae_id if pid.endswith("_vae") else rec.model_id
+            if pid == profile.id or (removed and rec_repo == target_repo):
+                rec.downloaded = False
+                rec.cached = False
+                rec.loadable = False
+                rec.runtime_validated = False
+                rec.disk_usage_bytes = 0
+                rec.notes = "Removed from local cache by user."
+        save_model_cache_state(records, state_path)
 
         msg = (
             f"Removed cached files for '{profile.id}' from {repo_dir}."

@@ -5,9 +5,33 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+
+def atomic_replace(
+    src: str | Path,
+    dst: str | Path,
+    *,
+    retries: int = 5,
+    initial_delay_s: float = 0.05,
+) -> None:
+    """Atomically replace dst with src, retrying briefly on transient Windows lock errors."""
+    src_str = str(src)
+    dst_str = str(dst)
+    delay = initial_delay_s
+    for attempt in range(retries):
+        try:
+            os.replace(src_str, dst_str)
+            return
+        except OSError as exc:
+            transient = isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in (5, 32, 33)
+            if not transient or attempt >= retries - 1:
+                raise
+            time.sleep(delay)
+            delay *= 2.0
 
 
 def default_config_dir() -> Path:

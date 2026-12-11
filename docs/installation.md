@@ -17,6 +17,10 @@ From a fresh clone with [`uv`](https://docs.astral.sh/uv/) or Python 3.11/3.12 i
 
 Each launcher automatically creates `.venv` if missing, installs LaunderLab (using `uv pip install --torch-backend=auto -e .` when `uv` is installed so CUDA PyTorch is selected automatically), checks port availability, and launches the local UI. Use `./start.sh --no-bootstrap` (or `.\start.bat -NoBootstrap`) to skip automatic `.venv` creation. Note: live execution tests to date ran on Linux; the Windows launcher wrappers mirror the same flow for PowerShell/CMD teammates.
 
+> **Windows setup tips:**
+> - **Long paths & Developer Mode:** Hugging Face cache paths can exceed 260 characters — enable [Windows Long Paths](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation) cleanly. Without Windows Developer Mode enabled, Hugging Face copies rather than symlinks cached blobs, roughly doubling disk usage (especially noticeable for SDXL).
+> - **Large datasets & Windows VRAM:** Windows reserves part of GPU VRAM for desktop compositing (so free VRAM reads slightly lower than Linux, and Windows drivers may silently spill to shared system RAM rather than raising OOM cleanly). For multi-gigabyte input ZIPs, prefer `python -m launderlab process --input ...` over Gradio browser file upload so Gradio does not duplicate the large ZIP into temp storage.
+
 ---
 
 ## Manual Setup: 1. Create a Virtual Environment

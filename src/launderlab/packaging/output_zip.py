@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +13,7 @@ from launderlab.dataset.manifest import load_manifest_jsonl, write_manifest_atom
 from launderlab.errors import JobStateError
 from launderlab.jobs.checkpoint import load_progress
 from launderlab.models.registry import ModelProfile, ModelRegistry, load_model_registry
+from launderlab.storage.paths import atomic_replace
 
 
 @dataclass(frozen=True)
@@ -205,7 +205,7 @@ def package_job_output(
     readme_path = job_dir / "README.txt"
     readme_tmp = job_dir / ".README.txt.tmp"
     readme_tmp.write_text(readme_text, encoding="utf-8")
-    os.replace(readme_tmp, readme_path)
+    atomic_replace(readme_tmp, readme_path)
 
     if not log_path.is_file():
         log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -229,7 +229,7 @@ def package_job_output(
     checksums_path = job_dir / "checksums.sha256"
     checksums_tmp = job_dir / ".checksums.sha256.tmp"
     checksums_tmp.write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
-    os.replace(checksums_tmp, checksums_path)
+    atomic_replace(checksums_tmp, checksums_path)
 
     target_zip = (output_zip_path or (job_dir / "laundered_dataset.zip")).resolve()
     target_zip.parent.mkdir(parents=True, exist_ok=True)
@@ -240,7 +240,7 @@ def package_job_output(
             zf.write(src_path, arcname=arc_name)
         zf.write(checksums_path, arcname="checksums.sha256")
 
-    os.replace(tmp_zip, target_zip)
+    atomic_replace(tmp_zip, target_zip)
 
     return PackageVerificationResult(
         zip_path=target_zip,

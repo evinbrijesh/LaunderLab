@@ -108,13 +108,13 @@ def test_bundle_recommendations_for_hardware_tiers(tmp_path: Path) -> None:
     gpu_4gb = _fake_system(tmp_path, cuda_available=True, gpu_name="RTX 3050 4GB", vram_total_gb=4.0)
     caps_4 = evaluate_all_profiles(gpu_4gb, registry=reg)
     b_4 = recommend_model_bundle(gpu_4gb, caps_4, {}, registry=reg)
-    assert b_4.recommended_profiles == ["sd15_vae", "sd15_img2img"]
+    assert b_4.recommended_profiles == ["sd15_vae", "sd15_pipeline_vae", "sd15_img2img"]
     assert "sdxl_img2img" in b_4.blocked_profiles
 
     gpu_6gb = _fake_system(tmp_path, cuda_available=True, gpu_name="RTX 3050 6GB", vram_total_gb=6.0)
     caps_6 = evaluate_all_profiles(gpu_6gb, registry=reg)
     b_6 = recommend_model_bundle(gpu_6gb, caps_6, {}, registry=reg)
-    assert set(b_6.recommended_profiles) == {"sd15_vae", "sd15_img2img", "sd21_vae"}
+    assert set(b_6.recommended_profiles) == {"sd15_vae", "sd15_pipeline_vae", "sd15_img2img", "sd21_vae"}
     assert "sdxl_img2img" in b_6.blocked_profiles
 
     gpu_8gb = _fake_system(tmp_path, cuda_available=True, gpu_name="RTX 5050 8GB", vram_total_gb=8.0)
